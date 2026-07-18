@@ -18,14 +18,19 @@ const MAPPING = {
   'paperplane.fill': 'send',
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
+  'chevron.left': 'chevron-left',
+  'paintbrush.fill': 'palette',
+  'bell.fill': 'notifications',
   'pills.fill': 'medication',
   'drop.fill': 'water-drop',
   'flag.fill': 'flag',
   'checkmark.circle.fill': 'check-circle',
+  'heart.fill': 'favorite',
   'rectangle.portrait.and.arrow.right': 'logout',
   'person.fill': 'person',
   'message.fill': 'chat',
   'person.crop.circle.fill': 'account-circle',
+  'pencil': 'edit',
 } as IconMapping;
 
 /**
@@ -45,5 +50,16 @@ export function IconSymbol({
   style?: StyleProp<TextStyle>;
   weight?: SymbolWeight;
 }) {
-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+  return (
+    <MaterialIcons
+      color={color}
+      size={size}
+      name={MAPPING[name]}
+      // The icon font's default Android line-height bakes in asymmetric
+      // padding above the glyph, which throws off vertical centering of
+      // any icon+label stack (e.g. the shift action tiles). Tightening the
+      // line box to the icon size removes that offset.
+      style={[{ lineHeight: size, includeFontPadding: false }, style]}
+    />
+  );
 }

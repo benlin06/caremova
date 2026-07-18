@@ -11,20 +11,27 @@ if (!supabaseUrl || !supabaseKey) {
   );
 }
 
+// web.output: "static" prerenders routes in Node during `expo start --web`,
+// where there's no `window` — AsyncStorage.getItem crashes hard reading it.
+// Only wire up browser-only persistence once an actual window exists.
+const isServer = typeof window === 'undefined';
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    storage: AsyncStorage,
-    autoRefreshToken: true,
-    persistSession: true,
+    storage: isServer ? undefined : AsyncStorage,
+    autoRefreshToken: !isServer,
+    persistSession: !isServer,
     detectSessionInUrl: false,
   },
 });
 
 // Supabase recommends only refreshing tokens while the app is foregrounded.
-AppState.addEventListener('change', (state) => {
-  if (state === 'active') {
-    supabase.auth.startAutoRefresh();
-  } else {
-    supabase.auth.stopAutoRefresh();
-  }
-});
+if (!isServer) {
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      supabase.auth.startAutoRefresh();
+    } else {
+      supabase.auth.stopAutoRefresh();
+    }
+  });
+}

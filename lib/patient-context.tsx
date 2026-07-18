@@ -3,12 +3,13 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { CreatePatientScreen } from '@/components/shift/create-patient-screen';
 import { useAppUser, type AppUser } from '@/hooks/use-app-user';
-import { usePatient, type Patient } from '@/hooks/use-patient';
+import { usePatient, type Patient, type PatientEditableFields } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 type PatientContextValue = {
   user: AppUser;
   patient: Patient;
+  updatePatient: (fields: PatientEditableFields) => Promise<{ error: string | null }>;
 };
 
 const PatientContext = createContext<PatientContextValue | null>(null);
@@ -29,6 +30,7 @@ export function PatientProvider({ children }: PropsWithChildren) {
     patient,
     loading: patientLoading,
     refetch: refetchPatient,
+    updatePatient,
   } = usePatient(user?.id ?? null);
 
   if (userLoading || patientLoading) {
@@ -43,5 +45,7 @@ export function PatientProvider({ children }: PropsWithChildren) {
     return <CreatePatientScreen onCreated={refetchPatient} />;
   }
 
-  return <PatientContext.Provider value={{ user, patient }}>{children}</PatientContext.Provider>;
+  return (
+    <PatientContext.Provider value={{ user, patient, updatePatient }}>{children}</PatientContext.Provider>
+  );
 }

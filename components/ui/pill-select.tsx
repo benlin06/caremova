@@ -11,8 +11,9 @@ type PillOption<T extends string> = {
 type PillSelectProps<T extends string> = {
   options: PillOption<T>[];
   value: T | null;
-  onChange: (value: T) => void;
+  onChange: (value: T | null) => void;
   disabled?: boolean;
+  allowDeselect?: boolean;
 };
 
 export function PillSelect<T extends string>({
@@ -20,6 +21,7 @@ export function PillSelect<T extends string>({
   value,
   onChange,
   disabled,
+  allowDeselect,
 }: PillSelectProps<T>) {
   const surface = useThemeColor({}, 'surface');
   const border = useThemeColor({}, 'border');
@@ -34,7 +36,7 @@ export function PillSelect<T extends string>({
         return (
           <Pressable
             key={option.value}
-            onPress={() => onChange(option.value)}
+            onPress={() => onChange(selected && allowDeselect ? null : option.value)}
             disabled={disabled}
             style={({ pressed }) => [
               styles.pill,

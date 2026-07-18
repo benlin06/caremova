@@ -5,19 +5,19 @@ import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { PillSelect } from '@/components/ui/pill-select';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import type { CheckInStatus } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
-import type { Severity } from '@/hooks/use-shift-screen';
-import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
+import { getStatusColor } from '@/lib/status';
 
-type RaiseFlagSheetProps = {
+type CheckInSheetProps = {
   visible: boolean;
   onClose: () => void;
-  onConfirm: (severity: Severity, description: string) => Promise<{ error: string | null }>;
+  onConfirm: (status: CheckInStatus, notes: string) => Promise<{ error: string | null }>;
 };
 
-export function RaiseFlagSheet({ visible, onClose, onConfirm }: RaiseFlagSheetProps) {
-  const [severity, setSeverity] = useState<Severity | null>(null);
-  const [description, setDescription] = useState('');
+export function CheckInSheet({ visible, onClose, onConfirm }: CheckInSheetProps) {
+  const [status, setStatus] = useState<CheckInStatus | null>(null);
+  const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -32,24 +32,23 @@ export function RaiseFlagSheet({ visible, onClose, onConfirm }: RaiseFlagSheetPr
 
   useEffect(() => {
     if (visible) {
-      setSeverity(null);
-      setDescription('');
+      setStatus(null);
+      setNotes('');
       setErrorMessage(null);
     }
   }, [visible]);
 
-  const severityOptions = (['low', 'med', 'high'] as Severity[]).map((value) => ({
+  const statusOptions = (['Good', 'Fair', 'Concerning', 'Urgent'] as CheckInStatus[]).map((value) => ({
     value,
-    label: SEVERITY_LABEL[value],
-    color: getSeverityColor(colors, value),
+    label: value,
+    color: getStatusColor(colors, value),
   }));
 
   const handleConfirm = async () => {
-    const trimmed = description.trim();
-    if (!severity || !trimmed) return;
+    if (!status) return;
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await onConfirm(severity, trimmed);
+    const { error } = await onConfirm(status, notes.trim());
     setSubmitting(false);
     if (error) {
       setErrorMessage(error);
@@ -61,43 +60,45 @@ export function RaiseFlagSheet({ visible, onClose, onConfirm }: RaiseFlagSheetPr
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View style={styles.content}>
-        <Text style={[styles.title, { color: text }]}>Raise a Flag</Text>
+        <Text style={[styles.title, { color: text }]}>Check In</Text>
+        <Text style={[styles.subtitle, { color: muted }]}>
+          Record the patient&apos;s current status. Notes are optional.
+        </Text>
 
         <View style={styles.section}>
-          <Text style={[styles.label, { color: muted }]}>Severity</Text>
+          <Text style={[styles.label, { color: muted }]}>Status</Text>
           <PillSelect
-            options={severityOptions}
-            value={severity}
-            onChange={setSeverity}
+            options={statusOptions}
+            value={status}
+            onChange={setStatus}
             disabled={submitting}
+            allowDeselect
           />
         </View>
 
         <TextInput
           style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="What's going on?"
+          placeholder="Notes (optional)"
           placeholderTextColor={muted}
-          value={description}
-          onChangeText={setDescription}
-          multiline
-          numberOfLines={4}
-          textAlignVertical="top"
+          value={notes}
+          onChangeText={setNotes}
+          editable={!submitting}
         />
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
 
         <Pressable
           onPress={handleConfirm}
-          disabled={submitting || !severity || description.trim().length === 0}
+          disabled={submitting || !status}
           style={({ pressed }) => [
             styles.confirmButton,
             { backgroundColor: accent },
-            (pressed || submitting || !severity || description.trim().length === 0) && styles.dim,
+            (pressed || submitting || !status) && styles.dim,
           ]}>
           {submitting ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.confirmText}>Raise Flag</Text>
+            <Text style={styles.confirmText}>Check In</Text>
           )}
         </Pressable>
       </View>
@@ -114,6 +115,11 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
   },
+  subtitle: {
+    fontSize: 14,
+    lineHeight: 19,
+    marginTop: -8,
+  },
   section: {
     gap: 8,
   },
@@ -128,8 +134,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     fontSize: 15,
-    lineHeight: 21,
-    minHeight: 100,
   },
   error: {
     fontSize: 14,

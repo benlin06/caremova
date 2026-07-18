@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { formatClock } from '@/lib/format-time';
 import { supabase } from '@/lib/supabase';
 
 export type Severity = 'low' | 'med' | 'high';
+
+export type CheckInStatus = 'Good' | 'Fair' | 'Concerning' | 'Urgent';
 
 export type HandoffNote = {
   id: string;
@@ -16,11 +19,13 @@ export type IssueFlag = {
   id: string;
   severity: Severity;
   description: string;
+  created_at: string;
   raised_by_name: string;
 };
 
-export type LastKnownWell = {
+export type LastStatus = {
   id: string;
+  status: CheckInStatus;
   timestamp: string;
 };
 
@@ -31,29 +36,73 @@ export type ActiveShift = {
   started_at: string;
 };
 
-// Activity logged during the current active shift, tracked client-side so
-// the end-of-shift draft doesn't depend on timestamp columns the schema
-// doesn't have on every table (issue_flag has no created_at, for instance).
-type ShiftActivityEntry = { type: 'lkw'; at: string };
+// Everything logged since the active shift started, fetched from the same
+// tables the Activity Log reads (medication_log, intake_log, issue_flag).
+// Rendered live in the "This shift so far" card and reused verbatim as the
+// end-of-shift handoff draft, so what the caretaker sees during the shift
+// is exactly what the next caretaker inherits.
+type ShiftActivity = {
+  medications: { name: string; status: MedicationLogStatus; at: string }[];
+  intake: { type: string; amount: string | null; at: string }[];
+  checkIns: { status: CheckInStatus; at: string }[];
+  flagCount: number;
+};
 
-function buildDraftSummary(activity: ShiftActivityEntry[]): string {
-  if (activity.length === 0) return 'No activity logged this shift.';
-  const parts: string[] = [];
-  const lkwEntries = activity.filter((a) => a.type === 'lkw');
-  if (lkwEntries.length > 0) {
-    const last = lkwEntries[lkwEntries.length - 1];
-    parts.push(`Last known well marked at ${formatClock(last.at)}`);
+const EMPTY_SHIFT_ACTIVITY: ShiftActivity = {
+  medications: [],
+  intake: [],
+  checkIns: [],
+  flagCount: 0,
+};
+
+const INTAKE_AMOUNT_LABEL: Record<string, string> = {
+  all: 'all',
+  most: 'most',
+  some: 'some',
+  none: 'none',
+};
+
+function buildShiftSummary(activity: ShiftActivity): string {
+  const lines: string[] = [];
+  if (activity.medications.length > 0) {
+    lines.push(
+      'Meds: ' +
+        activity.medications
+          .map((m) => `${m.name} ${m.status} (${formatClock(m.at)})`)
+          .join('; ') +
+        '.'
+    );
   }
-  return parts.join('; ') + '.';
+  if (activity.intake.length > 0) {
+    lines.push(
+      'Intake: ' +
+        activity.intake
+          .map((i) => {
+            const amount = i.amount ? INTAKE_AMOUNT_LABEL[i.amount] ?? i.amount : null;
+            return `${i.type}${amount ? ` — ${amount}` : ''} (${formatClock(i.at)})`;
+          })
+          .join('; ') +
+        '.'
+    );
+  }
+  if (activity.checkIns.length > 0) {
+    const last = activity.checkIns[activity.checkIns.length - 1];
+    lines.push(`Checked in as ${last.status} at ${formatClock(last.at)}.`);
+  }
+  if (activity.flagCount > 0) {
+    lines.push(`${activity.flagCount} flag${activity.flagCount === 1 ? '' : 's'} raised.`);
+  }
+  if (lines.length === 0) return 'No activity logged this shift.';
+  return lines.join('\n');
 }
 
 export function useShiftScreen(patientId: string | null, userId: string | null) {
   const [loading, setLoading] = useState(true);
   const [handoffNote, setHandoffNote] = useState<HandoffNote | null>(null);
   const [openFlags, setOpenFlags] = useState<IssueFlag[]>([]);
-  const [lastKnownWell, setLastKnownWell] = useState<LastKnownWell | null>(null);
+  const [lastStatus, setLastStatus] = useState<LastStatus | null>(null);
   const [activeShift, setActiveShift] = useState<ActiveShift | null>(null);
-  const [shiftActivity, setShiftActivity] = useState<ShiftActivityEntry[]>([]);
+  const [shiftActivity, setShiftActivity] = useState<ShiftActivity>(EMPTY_SHIFT_ACTIVITY);
 
   const refreshHandoffNote = useCallback(async () => {
     if (!patientId) return;
@@ -81,10 +130,10 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     if (!patientId) return;
     const { data } = await supabase
       .from('issue_flag')
-      .select('id, severity, description, raised_by(name)')
+      .select('id, severity, description, created_at, raised_by(name)')
       .eq('patient_id', patientId)
       .eq('status', 'open')
-      .order('severity', { ascending: false });
+      .order('created_at', { ascending: false });
     setOpenFlags(
       (data ?? []).map((f) => {
         const raisedBy = Array.isArray(f.raised_by) ? f.raised_by[0] : f.raised_by;
@@ -92,23 +141,26 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
           id: f.id,
           severity: f.severity,
           description: f.description,
+          created_at: f.created_at,
           raised_by_name: raisedBy?.name ?? 'Unknown',
         };
       })
     );
   }, [patientId]);
 
-  const refreshLastKnownWell = useCallback(async () => {
+  const refreshLastStatus = useCallback(async () => {
     if (!patientId) return;
     const { data } = await supabase
       .from('intake_log')
-      .select('id, timestamp')
+      .select('id, timestamp, amount')
       .eq('patient_id', patientId)
-      .eq('type', 'last_known_well')
+      .eq('type', 'status_check')
       .order('timestamp', { ascending: false })
       .limit(1)
       .maybeSingle();
-    setLastKnownWell(data);
+    setLastStatus(
+      data ? { id: data.id, status: data.amount as CheckInStatus, timestamp: data.timestamp } : null
+    );
   }, [patientId]);
 
   const refreshActiveShift = useCallback(async () => {
@@ -134,15 +186,65 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     }
   }, [patientId]);
 
+  const refreshShiftActivity = useCallback(async () => {
+    if (!patientId || !activeShift) {
+      setShiftActivity(EMPTY_SHIFT_ACTIVITY);
+      return;
+    }
+    const since = activeShift.started_at;
+    const [medLogs, intakeLogs, flags] = await Promise.all([
+      supabase
+        .from('medication_log')
+        .select('id, status, administered_time, medication:medication_id(name)')
+        .eq('patient_id', patientId)
+        .gte('administered_time', since)
+        .order('administered_time', { ascending: true }),
+      supabase
+        .from('intake_log')
+        .select('id, type, amount, timestamp')
+        .eq('patient_id', patientId)
+        .gte('timestamp', since)
+        .order('timestamp', { ascending: true }),
+      supabase
+        .from('issue_flag')
+        .select('id')
+        .eq('patient_id', patientId)
+        .gte('created_at', since),
+    ]);
+
+    const intakeRows = intakeLogs.data ?? [];
+    setShiftActivity({
+      medications: (medLogs.data ?? []).map((row) => {
+        const medication = Array.isArray(row.medication) ? row.medication[0] : row.medication;
+        return {
+          name: medication?.name ?? 'Medication',
+          status: row.status as MedicationLogStatus,
+          at: row.administered_time ?? since,
+        };
+      }),
+      intake: intakeRows
+        .filter((row) => row.type === 'food' || row.type === 'fluid')
+        .map((row) => ({ type: row.type, amount: row.amount, at: row.timestamp })),
+      checkIns: intakeRows
+        .filter((row) => row.type === 'status_check')
+        .map((row) => ({ status: row.amount as CheckInStatus, at: row.timestamp })),
+      flagCount: (flags.data ?? []).length,
+    });
+  }, [patientId, activeShift]);
+
+  useEffect(() => {
+    refreshShiftActivity();
+  }, [refreshShiftActivity]);
+
   const refreshAll = useCallback(
     () =>
       Promise.all([
         refreshHandoffNote(),
         refreshFlags(),
-        refreshLastKnownWell(),
+        refreshLastStatus(),
         refreshActiveShift(),
       ]),
-    [refreshHandoffNote, refreshFlags, refreshLastKnownWell, refreshActiveShift]
+    [refreshHandoffNote, refreshFlags, refreshLastStatus, refreshActiveShift]
   );
 
   useEffect(() => {
@@ -157,33 +259,40 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       .from('shift')
       .insert({ patient_id: patientId, caretaker_id: userId });
     if (error) return { error: error.message };
-    setShiftActivity([]);
     await refreshActiveShift();
     return { error: null };
   }, [patientId, userId, refreshActiveShift]);
 
-  const logLastKnownWell = useCallback(async () => {
-    if (!patientId || !userId) return { error: 'Not ready yet' };
-    const { error } = await supabase
-      .from('intake_log')
-      .insert({ patient_id: patientId, logged_by: userId, type: 'last_known_well' });
-    if (error) return { error: error.message };
-    setShiftActivity((prev) => [...prev, { type: 'lkw', at: new Date().toISOString() }]);
-    await refreshLastKnownWell();
-    return { error: null };
-  }, [patientId, userId, refreshLastKnownWell]);
-
-  const draftHandoffSummary = useCallback(() => buildDraftSummary(shiftActivity), [shiftActivity]);
+  const draftHandoffSummary = useCallback(() => buildShiftSummary(shiftActivity), [shiftActivity]);
 
   const logIntake = useCallback(
-    async (type: 'food' | 'fluid', amount: string) => {
+    async (type: 'food' | 'fluid', amount: string, notes?: string) => {
       if (!patientId || !userId) return { error: 'Not ready yet' };
       const { error } = await supabase
         .from('intake_log')
-        .insert({ patient_id: patientId, logged_by: userId, type, amount });
-      return { error: error?.message ?? null };
+        .insert({ patient_id: patientId, logged_by: userId, type, amount, detail: notes?.trim() || null });
+      if (error) return { error: error.message };
+      await refreshShiftActivity();
+      return { error: null };
     },
-    [patientId, userId]
+    [patientId, userId, refreshShiftActivity]
+  );
+
+  const logStatusCheck = useCallback(
+    async (status: CheckInStatus, notes?: string) => {
+      if (!patientId || !userId) return { error: 'Not ready yet' };
+      const { error } = await supabase.from('intake_log').insert({
+        patient_id: patientId,
+        logged_by: userId,
+        type: 'status_check',
+        amount: status,
+        detail: notes?.trim() || null,
+      });
+      if (error) return { error: error.message };
+      await Promise.all([refreshLastStatus(), refreshShiftActivity()]);
+      return { error: null };
+    },
+    [patientId, userId, refreshLastStatus, refreshShiftActivity]
   );
 
   const raiseFlag = useCallback(
@@ -193,10 +302,10 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         .from('issue_flag')
         .insert({ patient_id: patientId, raised_by: userId, severity, description });
       if (error) return { error: error.message };
-      await refreshFlags();
+      await Promise.all([refreshFlags(), refreshShiftActivity()]);
       return { error: null };
     },
-    [patientId, userId, refreshFlags]
+    [patientId, userId, refreshFlags, refreshShiftActivity]
   );
 
   const endShift = useCallback(
@@ -216,7 +325,6 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         .eq('id', activeShift.id);
       if (shiftError) return { error: shiftError.message };
 
-      setShiftActivity([]);
       await Promise.all([refreshActiveShift(), refreshHandoffNote()]);
       return { error: null };
     },
@@ -227,14 +335,16 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     loading,
     handoffNote,
     openFlags,
-    lastKnownWell,
+    lastStatus,
     activeShift,
     isMyShift: !!activeShift && !!userId && activeShift.caretaker_id === userId,
+    shiftSummary: activeShift ? buildShiftSummary(shiftActivity) : null,
+    refreshShiftActivity,
     startShift,
     endShift,
-    logLastKnownWell,
     draftHandoffSummary,
     logIntake,
+    logStatusCheck,
     raiseFlag,
   };
 }

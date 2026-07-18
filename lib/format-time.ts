@@ -9,8 +9,8 @@ export function formatRelativeShort(iso: string, now: Date = new Date()): string
   return `${diffDay}d ago`;
 }
 
-// Minute-precise relative time for the highest-stakes timestamp (last known
-// well), e.g. "2h 14m ago".
+// Minute-precise relative time for the highest-stakes timestamp (last
+// status), e.g. "2h 14m ago".
 export function formatRelativePrecise(iso: string, now: Date = new Date()): string {
   const diffMin = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 60000));
   if (diffMin < 1) return 'just now';
@@ -54,4 +54,16 @@ export function formatDob(dob: string): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+// Whole years since dob, anchored to local midnight for the same reason as
+// formatDob above.
+export function computeAge(dob: string, now: Date = new Date()): number {
+  const birth = new Date(`${dob}T00:00:00`);
+  let age = now.getFullYear() - birth.getFullYear();
+  const monthDiff = now.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) {
+    age--;
+  }
+  return age;
 }

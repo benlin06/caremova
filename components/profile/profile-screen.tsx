@@ -1,6 +1,8 @@
+import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
 import { supabase } from '@/lib/supabase';
@@ -14,13 +16,22 @@ function initials(name: string) {
     .join('');
 }
 
+const SETTINGS_ROWS: { label: string; icon: IconSymbolName; href: '/settings-appearance' | '/settings-notifications' | '/settings-account' }[] = [
+  { label: 'Appearance', icon: 'paintbrush.fill', href: '/settings-appearance' },
+  { label: 'Notifications', icon: 'bell.fill', href: '/settings-notifications' },
+  { label: 'Account', icon: 'person.crop.circle.fill', href: '/settings-account' },
+];
+
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
   const accent = useThemeColor({}, 'accent');
   const accentSoft = useThemeColor({}, 'accentSoft');
+  const surface = useThemeColor({}, 'surface');
+  const border = useThemeColor({}, 'border');
 
   const { user } = usePatientContext();
 
@@ -34,6 +45,28 @@ export function ProfileScreen() {
         </View>
         <Text style={[styles.name, { color: text }]}>{user.name}</Text>
         <Text style={[styles.email, { color: muted }]}>{user.email}</Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: muted }]}>Settings</Text>
+        <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+          {SETTINGS_ROWS.map((row, i) => (
+            <Pressable
+              key={row.href}
+              onPress={() => router.push(row.href)}
+              style={({ pressed }) => [
+                styles.row,
+                i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                pressed && styles.dim,
+              ]}>
+              <View style={styles.rowLeft}>
+                <IconSymbol name={row.icon} size={20} color={accent} />
+                <Text style={[styles.rowLabel, { color: text }]}>{row.label}</Text>
+              </View>
+              <IconSymbol name="chevron.right" size={18} color={muted} />
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       <Pressable
@@ -79,6 +112,36 @@ const styles = StyleSheet.create({
   },
   email: {
     fontSize: 15,
+  },
+  section: {
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  card: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 4,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  rowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rowLabel: {
+    fontSize: 15,
+    fontWeight: '600',
   },
   signOutButton: {
     borderWidth: 2,

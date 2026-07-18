@@ -20,6 +20,15 @@ export function IconSymbol({
       tintColor={color}
       resizeMode="scaleAspectFit"
       name={name}
+      // SymbolView has its own `size` prop (native point-size configuration,
+      // default 24) that's independent of the style width/height. Leaving it
+      // unset meant every symbol was configured/rendered at the 24pt default
+      // and then stretched via scaleAspectFit into whatever frame `style`
+      // requested (28pt for the action tiles) — since SF Symbols aren't all
+      // natively square, that render-size/frame-size mismatch can letterbox
+      // asymmetrically, throwing off vertical centering. Passing the actual
+      // requested size keeps the native configuration and the frame in sync.
+      size={size}
       style={[
         {
           width: size,

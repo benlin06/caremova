@@ -1,11 +1,13 @@
 import { Image } from 'expo-image';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { Patient } from '@/hooks/use-patient';
 
 type PatientHeaderProps = {
   patient: Patient | null;
+  onPress?: () => void;
 };
 
 function initials(name: string) {
@@ -17,13 +19,17 @@ function initials(name: string) {
     .join('');
 }
 
-export function PatientHeader({ patient }: PatientHeaderProps) {
+export function PatientHeader({ patient, onPress }: PatientHeaderProps) {
   const accentSoft = useThemeColor({}, 'accentSoft');
   const accent = useThemeColor({}, 'accent');
   const text = useThemeColor({}, 'text');
+  const muted = useThemeColor({}, 'muted');
 
   return (
-    <View style={styles.row}>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [styles.row, pressed && onPress && styles.pressed]}>
       <View style={styles.identity}>
         {patient?.photo_url ? (
           <Image source={{ uri: patient.photo_url }} style={styles.photo} />
@@ -38,7 +44,8 @@ export function PatientHeader({ patient }: PatientHeaderProps) {
           {patient?.name ?? 'Loading…'}
         </Text>
       </View>
-    </View>
+      {onPress && <IconSymbol name="chevron.right" size={18} color={muted} />}
+    </Pressable>
   );
 }
 
@@ -53,6 +60,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flexShrink: 1,
+  },
+  pressed: {
+    opacity: 0.6,
   },
   photo: {
     width: 36,

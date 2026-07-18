@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import {
+  buildSchedule,
+  type MedicationFrequency,
+  type MedicationSchedule,
+} from '@/lib/medication-schedule';
 import { supabase } from '@/lib/supabase';
 
 export type MedicationLogStatus = 'given' | 'missed' | 'refused';
@@ -8,10 +13,39 @@ export type Medication = {
   id: string;
   name: string;
   dosage: string | null;
+  scheduleText: string | null;
+  frequency: MedicationFrequency;
+  days: number[];
 };
 
-// Active medication definitions for a patient, plus the two mutations that
-// touch them: adding a new medication (medication table) and logging an
+export type MedicationFields = {
+  name: string;
+  dosage: string | null;
+  scheduleText: string | null;
+  frequency: MedicationFrequency;
+  days: number[];
+};
+
+type MedicationRow = {
+  id: string;
+  name: string;
+  dosage: string | null;
+  schedule: MedicationSchedule | null;
+};
+
+function toMedication(row: MedicationRow): Medication {
+  return {
+    id: row.id,
+    name: row.name,
+    dosage: row.dosage,
+    scheduleText: row.schedule?.text ?? null,
+    frequency: row.schedule?.frequency ?? 'daily',
+    days: row.schedule?.days ?? [],
+  };
+}
+
+// Active medication definitions for a patient, plus the mutations that
+// touch them: adding/editing a medication (medication table) and logging an
 // administration event against one (medication_log table) — distinct
 // tables, see supabase/migrations/20260714000000_initial_schema.sql.
 export function useMedications(patientId: string | null) {
@@ -26,11 +60,11 @@ export function useMedications(patientId: string | null) {
     setLoading(true);
     const { data } = await supabase
       .from('medication')
-      .select('id, name, dosage')
+      .select('id, name, dosage, schedule')
       .eq('patient_id', patientId)
       .eq('active', true)
       .order('name');
-    setMedications(data ?? []);
+    setMedications((data as MedicationRow[] | null)?.map(toMedication) ?? []);
     setLoading(false);
   }, [patientId]);
 
@@ -39,13 +73,13 @@ export function useMedications(patientId: string | null) {
   }, [refetch]);
 
   const addMedication = useCallback(
-    async (fields: { name: string; dosage: string | null; scheduleText: string | null }) => {
+    async (fields: MedicationFields) => {
       if (!patientId) return { error: 'Not ready yet' };
       const { error } = await supabase.from('medication').insert({
         patient_id: patientId,
         name: fields.name,
         dosage: fields.dosage,
-        schedule: fields.scheduleText ? { text: fields.scheduleText } : null,
+        schedule: buildSchedule(fields),
       });
       if (error) return { error: error.message };
       await refetch();
@@ -54,20 +88,22 @@ export function useMedications(patientId: string | null) {
     [patientId, refetch]
   );
 
-  const logMedication = useCallback(
-    async (medicationId: string, status: MedicationLogStatus, administeredBy: string) => {
-      if (!patientId) return { error: 'Not ready yet' };
-      const { error } = await supabase.from('medication_log').insert({
-        medication_id: medicationId,
-        patient_id: patientId,
-        administered_by: administeredBy,
-        status,
-        administered_time: new Date().toISOString(),
-      });
-      return { error: error?.message ?? null };
+  const updateMedication = useCallback(
+    async (id: string, fields: MedicationFields) => {
+      const { error } = await supabase
+        .from('medication')
+        .update({
+          name: fields.name,
+          dosage: fields.dosage,
+          schedule: buildSchedule(fields),
+        })
+        .eq('id', id);
+      if (error) return { error: error.message };
+      await refetch();
+      return { error: null };
     },
-    [patientId]
+    [refetch]
   );
 
-  return { medications, loading, refetch, addMedication, logMedication };
+  return { medications, loading, refetch, addMedication, updateMedication };
 }

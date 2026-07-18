@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { PillSelect } from '@/components/ui/pill-select';
 import { useThemeColor } from '@/hooks/use-theme-color';
-import { useMedications, type MedicationLogStatus } from '@/hooks/use-medications';
+import type { MedicationLogStatus } from '@/hooks/use-medications';
+import type { MedicationToday } from '@/hooks/use-todays-medications';
 
 type LogMedicationSheetProps = {
   visible: boolean;
-  patientId: string;
   userId: string;
+  items: MedicationToday[];
+  loading: boolean;
+  refetch: () => void;
+  logMedication: (
+    medicationId: string,
+    status: MedicationLogStatus,
+    administeredBy: string,
+    notes?: string
+  ) => Promise<{ error: string | null }>;
   onClose: () => void;
   onToast: (message: string) => void;
 };
@@ -22,19 +31,34 @@ const STATUS_OPTIONS: { value: MedicationLogStatus; label: string }[] = [
 
 function MedicationRow({
   medication,
-  loggedStatus,
-  logging,
-  onLog,
+  submitting,
+  notes,
+  onNotesChange,
+  onSubmit,
 }: {
-  medication: { id: string; name: string; dosage: string | null };
-  loggedStatus: MedicationLogStatus | null;
-  logging: boolean;
-  onLog: (status: MedicationLogStatus) => void;
+  medication: MedicationToday;
+  submitting: boolean;
+  notes: string;
+  onNotesChange: (text: string) => void;
+  onSubmit: (status: MedicationLogStatus) => void;
 }) {
   const surface = useThemeColor({}, 'surface');
   const border = useThemeColor({}, 'border');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
+  const accent = useThemeColor({}, 'accent');
+  const warning = useThemeColor({}, 'warning');
+
+  // Selection only decides what a "Log" tap would submit — it never writes
+  // by itself, matching the Check In pattern (selectable, deselectable,
+  // committed by an explicit action).
+  const [selected, setSelected] = useState<MedicationLogStatus | null>(
+    medication.status === 'pending' ? null : medication.status
+  );
+
+  useEffect(() => {
+    setSelected(medication.status === 'pending' ? null : medication.status);
+  }, [medication.status]);
 
   return (
     <View style={[styles.row, { backgroundColor: surface, borderColor: border }]}>
@@ -44,25 +68,55 @@ function MedicationRow({
           <Text style={[styles.medDosage, { color: muted }]}>{medication.dosage}</Text>
         )}
       </View>
+      {!medication.dueToday && (
+        <Text style={[styles.offSchedule, { color: warning }]}>
+          Not scheduled today{medication.frequencyLabel ? ` (${medication.frequencyLabel})` : ''}
+        </Text>
+      )}
       <PillSelect
         options={STATUS_OPTIONS}
-        value={loggedStatus}
-        onChange={onLog}
-        disabled={logging}
+        value={selected}
+        onChange={setSelected}
+        disabled={submitting}
+        allowDeselect
       />
+      <TextInput
+        style={[styles.notesInput, { color: text, borderColor: border }]}
+        placeholder="Notes (optional)"
+        placeholderTextColor={muted}
+        value={notes}
+        onChangeText={onNotesChange}
+        editable={!submitting}
+      />
+      <Pressable
+        onPress={() => selected && onSubmit(selected)}
+        disabled={submitting || !selected}
+        style={({ pressed }) => [
+          styles.logButton,
+          { backgroundColor: accent },
+          (pressed || submitting || !selected) && styles.dim,
+        ]}>
+        {submitting ? (
+          <ActivityIndicator color="#fff" size="small" />
+        ) : (
+          <Text style={styles.logButtonText}>Log</Text>
+        )}
+      </Pressable>
     </View>
   );
 }
 
 export function LogMedicationSheet({
   visible,
-  patientId,
   userId,
+  items,
+  loading,
+  refetch,
+  logMedication,
   onClose,
   onToast,
 }: LogMedicationSheetProps) {
-  const { medications, loading, refetch, logMedication } = useMedications(patientId);
-  const [loggedStatuses, setLoggedStatuses] = useState<Record<string, MedicationLogStatus>>({});
+  const [notesByMed, setNotesByMed] = useState<Record<string, string>>({});
   const [loggingId, setLoggingId] = useState<string | null>(null);
 
   const text = useThemeColor({}, 'text');
@@ -71,20 +125,20 @@ export function LogMedicationSheet({
   useEffect(() => {
     if (visible) {
       refetch();
-      setLoggedStatuses({});
+      setNotesByMed({});
     }
   }, [visible, refetch]);
 
   const handleLog = async (medicationId: string, medicationName: string, status: MedicationLogStatus) => {
     setLoggingId(medicationId);
-    const { error } = await logMedication(medicationId, status, userId);
+    const { error } = await logMedication(medicationId, status, userId, notesByMed[medicationId]);
     setLoggingId(null);
     if (error) {
       onToast(`Couldn't log: ${error}`);
       return;
     }
-    setLoggedStatuses((prev) => ({ ...prev, [medicationId]: status }));
     onToast(`${medicationName} logged as ${status}`);
+    onClose();
   };
 
   return (
@@ -93,19 +147,22 @@ export function LogMedicationSheet({
         <Text style={[styles.title, { color: text }]}>Log Medication</Text>
         {loading ? (
           <ActivityIndicator />
-        ) : medications.length === 0 ? (
+        ) : items.length === 0 ? (
           <Text style={[styles.empty, { color: muted }]}>
             No medications yet — add one from the Patient tab.
           </Text>
         ) : (
           <View style={styles.list}>
-            {medications.map((medication) => (
+            {items.map((medication) => (
               <MedicationRow
                 key={medication.id}
                 medication={medication}
-                loggedStatus={loggedStatuses[medication.id] ?? null}
-                logging={loggingId === medication.id}
-                onLog={(status) => handleLog(medication.id, medication.name, status)}
+                submitting={loggingId === medication.id}
+                notes={notesByMed[medication.id] ?? ''}
+                onNotesChange={(value) =>
+                  setNotesByMed((prev) => ({ ...prev, [medication.id]: value }))
+                }
+                onSubmit={(status) => handleLog(medication.id, medication.name, status)}
               />
             ))}
           </View>
@@ -142,11 +199,36 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     gap: 8,
   },
+  offSchedule: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: -4,
+  },
   medName: {
     fontSize: 16,
     fontWeight: '600',
   },
   medDosage: {
     fontSize: 13,
+  },
+  notesInput: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  logButton: {
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  dim: {
+    opacity: 0.6,
+  },
+  logButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

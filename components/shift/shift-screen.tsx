@@ -1,19 +1,25 @@
+import { useRouter } from 'expo-router';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CareTeamStrip } from '@/components/shift/care-team-strip';
 import { FlagsList } from '@/components/shift/flags-list';
 import { HandoffNoteCard } from '@/components/shift/handoff-note-card';
-import { LkwCard } from '@/components/shift/lkw-card';
 import { PatientHeader } from '@/components/shift/patient-header';
 import { ShiftControl } from '@/components/shift/shift-control';
+import { StatusCard } from '@/components/shift/status-card';
+import { TodaysMedicationsCard } from '@/components/shift/todays-medications-card';
 import { Toast } from '@/components/ui/toast';
+import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useShiftScreen } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
+import { useTodaysMedications } from '@/hooks/use-todays-medications';
 import { usePatientContext } from '@/lib/patient-context';
 
 export function ShiftScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const background = useThemeColor({}, 'background');
   const { user, patient } = usePatientContext();
 
@@ -21,17 +27,34 @@ export function ShiftScreen() {
     loading: dataLoading,
     handoffNote,
     openFlags,
-    lastKnownWell,
+    lastStatus,
     activeShift,
     isMyShift,
+    shiftSummary,
+    refreshShiftActivity,
     startShift,
     endShift,
-    logLastKnownWell,
     draftHandoffSummary,
     logIntake,
+    logStatusCheck,
     raiseFlag,
   } = useShiftScreen(patient.id, user.id);
-  const { message, showToast } = useToast();
+  // Single source of truth for today's medication statuses — the card and
+  // the Log Medication sheet must share one instance so logging in the
+  // sheet updates the card immediately.
+  const medications = useTodaysMedications(patient.id);
+  const { message, action, showToast } = useToast();
+
+  const logMedication = async (
+    medicationId: string,
+    status: MedicationLogStatus,
+    administeredBy: string,
+    notes?: string
+  ) => {
+    const result = await medications.logMedication(medicationId, status, administeredBy, notes);
+    if (!result.error) refreshShiftActivity();
+    return result;
+  };
 
   if (dataLoading) {
     return (
@@ -46,29 +69,39 @@ export function ShiftScreen() {
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled">
-        <PatientHeader patient={patient} />
+        <PatientHeader patient={patient} onPress={() => router.push('/patient')} />
 
         <View style={styles.section}>
-          <HandoffNoteCard note={handoffNote} />
+          <HandoffNoteCard note={handoffNote} shiftSummary={isMyShift ? shiftSummary : null} />
           <FlagsList flags={openFlags} />
-          <LkwCard lastKnownWell={lastKnownWell} />
+          <StatusCard lastStatus={lastStatus} />
         </View>
 
+        <TodaysMedicationsCard
+          items={medications.items}
+          loading={medications.loading}
+          refetch={medications.refetch}
+        />
+        <CareTeamStrip patientId={patient.id} />
+
         <ShiftControl
-          patientId={patient.id}
           userId={user.id}
           activeShift={activeShift}
           isMyShift={isMyShift}
+          medications={medications.items}
+          medicationsLoading={medications.loading}
+          refetchMedications={medications.refetch}
+          onLogMedication={logMedication}
           onStartShift={startShift}
-          onLogLastKnownWell={logLastKnownWell}
           onLogIntake={logIntake}
+          onLogStatusCheck={logStatusCheck}
           onRaiseFlag={raiseFlag}
           draftHandoffSummary={draftHandoffSummary}
           onEndShift={endShift}
           onToast={showToast}
         />
       </ScrollView>
-      <Toast message={message} />
+      <Toast message={message} action={action} />
     </View>
   );
 }

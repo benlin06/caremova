@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useThemeColor } from '@/hooks/use-theme-color';
-import type { LastKnownWell } from '@/hooks/use-shift-screen';
+import type { LastStatus } from '@/hooks/use-shift-screen';
 import { formatAbsolute, formatRelativePrecise } from '@/lib/format-time';
+import { getStatusColor } from '@/lib/status';
 
-type LkwCardProps = {
-  lastKnownWell: LastKnownWell | null;
+type StatusCardProps = {
+  lastStatus: LastStatus | null;
 };
 
-export function LkwCard({ lastKnownWell }: LkwCardProps) {
+export function StatusCard({ lastStatus }: StatusCardProps) {
   const [showAbsolute, setShowAbsolute] = useState(false);
   const [, forceTick] = useState(0);
+  const scheme = useColorScheme() ?? 'light';
+  const colors = Colors[scheme];
   const surface = useThemeColor({}, 'surface');
   const accent = useThemeColor({}, 'accent');
   const text = useThemeColor({}, 'text');
@@ -23,17 +28,20 @@ export function LkwCard({ lastKnownWell }: LkwCardProps) {
     return () => clearInterval(id);
   }, []);
 
+  const statusColor = lastStatus ? getStatusColor(colors, lastStatus.status) : accent;
+
   return (
     <Pressable
       onPress={() => setShowAbsolute((s) => !s)}
-      style={[styles.card, { backgroundColor: surface, borderColor: accent }]}>
-      <Text style={[styles.label, { color: muted }]}>Last known well</Text>
-      {lastKnownWell ? (
+      style={[styles.card, { backgroundColor: surface, borderColor: statusColor }]}>
+      <Text style={[styles.label, { color: muted }]}>Last Status</Text>
+      {lastStatus ? (
         <>
-          <Text style={[styles.value, { color: text }]}>
+          <Text style={[styles.value, { color: statusColor }]}>{lastStatus.status}</Text>
+          <Text style={[styles.time, { color: text }]}>
             {showAbsolute
-              ? formatAbsolute(lastKnownWell.timestamp)
-              : formatRelativePrecise(lastKnownWell.timestamp)}
+              ? formatAbsolute(lastStatus.timestamp)
+              : formatRelativePrecise(lastStatus.timestamp)}
           </Text>
           <Text style={[styles.hint, { color: muted }]}>
             {showAbsolute ? 'tap for relative time' : 'tap for exact time'}
@@ -62,6 +70,10 @@ const styles = StyleSheet.create({
   value: {
     fontSize: 28,
     fontWeight: '700',
+  },
+  time: {
+    fontSize: 15,
+    fontWeight: '600',
   },
   hint: {
     fontSize: 12,

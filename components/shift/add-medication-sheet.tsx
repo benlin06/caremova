@@ -1,23 +1,24 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { MedicationScheduleFields } from '@/components/shift/medication-schedule-fields';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import type { MedicationFields } from '@/hooks/use-medications';
+import type { MedicationFrequency } from '@/lib/medication-schedule';
 
 type AddMedicationSheetProps = {
   visible: boolean;
   onClose: () => void;
-  onAdd: (fields: {
-    name: string;
-    dosage: string | null;
-    scheduleText: string | null;
-  }) => Promise<{ error: string | null }>;
+  onAdd: (fields: MedicationFields) => Promise<{ error: string | null }>;
 };
 
 export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationSheetProps) {
   const [name, setName] = useState('');
   const [dosage, setDosage] = useState('');
   const [schedule, setSchedule] = useState('');
+  const [frequency, setFrequency] = useState<MedicationFrequency>('daily');
+  const [days, setDays] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -33,6 +34,8 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
       setName('');
       setDosage('');
       setSchedule('');
+      setFrequency('daily');
+      setDays([]);
       setErrorMessage(null);
     }
   }, [visible]);
@@ -43,12 +46,18 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
       setErrorMessage('Medication name is required.');
       return;
     }
+    if (frequency === 'weekly' && days.length === 0) {
+      setErrorMessage('Pick at least one day for this medication.');
+      return;
+    }
     setSubmitting(true);
     setErrorMessage(null);
     const { error } = await onAdd({
       name: trimmedName,
       dosage: dosage.trim() || null,
       scheduleText: schedule.trim() || null,
+      frequency,
+      days,
     });
     setSubmitting(false);
     if (error) {
@@ -77,9 +86,16 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
           value={dosage}
           onChangeText={setDosage}
         />
+        <MedicationScheduleFields
+          frequency={frequency}
+          onFrequencyChange={setFrequency}
+          days={days}
+          onDaysChange={setDays}
+          disabled={submitting}
+        />
         <TextInput
           style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="Schedule (e.g. Twice daily, 8am/8pm)"
+          placeholder="Time details (e.g. Twice daily, 8am/8pm)"
           placeholderTextColor={muted}
           value={schedule}
           onChangeText={setSchedule}

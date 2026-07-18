@@ -48,14 +48,33 @@ function FlagRow({ flag }: { flag: IssueFlag }) {
   );
 }
 
+const COLLAPSED_COUNT = 3;
+
 export function FlagsList({ flags }: FlagsListProps) {
+  const [expanded, setExpanded] = useState(false);
+  const muted = useThemeColor({}, 'muted');
+  const accent = useThemeColor({}, 'accent');
+
   if (flags.length === 0) return null;
+
+  const visibleFlags = expanded ? flags : flags.slice(0, COLLAPSED_COUNT);
+  const hiddenCount = flags.length - visibleFlags.length;
 
   return (
     <View style={styles.list}>
-      {flags.map((flag) => (
+      {visibleFlags.map((flag) => (
         <FlagRow key={flag.id} flag={flag} />
       ))}
+      {hiddenCount > 0 && (
+        <Pressable onPress={() => setExpanded(true)} hitSlop={8} style={styles.seeAll}>
+          <Text style={[styles.seeAllText, { color: accent }]}>See all ({flags.length})</Text>
+        </Pressable>
+      )}
+      {expanded && flags.length > COLLAPSED_COUNT && (
+        <Pressable onPress={() => setExpanded(false)} hitSlop={8} style={styles.seeAll}>
+          <Text style={[styles.seeAllText, { color: muted }]}>Show fewer</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -63,6 +82,14 @@ export function FlagsList({ flags }: FlagsListProps) {
 const styles = StyleSheet.create({
   list: {
     gap: 8,
+  },
+  seeAll: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  seeAllText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   row: {
     borderWidth: StyleSheet.hairlineWidth,

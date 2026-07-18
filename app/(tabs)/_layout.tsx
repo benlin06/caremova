@@ -13,6 +13,11 @@ export default function TabsLayout() {
   return (
     <PatientProvider>
       <Tabs
+        // Default is 'firstRoute', which would always send the Logs/Settings
+        // back button to the Shift tab regardless of where the user came
+        // from. 'history' returns to whichever tab was actually focused
+        // before the hidden screen was opened.
+        backBehavior="history"
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: accent,
@@ -49,6 +54,10 @@ export default function TabsLayout() {
             ),
           }}
         />
+        {/* Reachable via router.push, hidden from the tab bar with href: null. */}
+        <Tabs.Screen name="settings-appearance" options={{ href: null }} />
+        <Tabs.Screen name="settings-notifications" options={{ href: null }} />
+        <Tabs.Screen name="settings-account" options={{ href: null }} />
       </Tabs>
     </PatientProvider>
   );

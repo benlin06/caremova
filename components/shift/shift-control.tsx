@@ -2,22 +2,39 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionTile } from '@/components/shift/action-tile';
+import { CheckInSheet } from '@/components/shift/check-in-sheet';
 import { EndShiftSheet } from '@/components/shift/end-shift-sheet';
 import { LogIntakeSheet } from '@/components/shift/log-intake-sheet';
 import { LogMedicationSheet } from '@/components/shift/log-medication-sheet';
-import { RaiseFlagSheet } from '@/components/shift/raise-flag-sheet';
 import { useThemeColor } from '@/hooks/use-theme-color';
-import type { ActiveShift, Severity } from '@/hooks/use-shift-screen';
+import type { MedicationLogStatus } from '@/hooks/use-medications';
+import type { ActiveShift, CheckInStatus, Severity } from '@/hooks/use-shift-screen';
+import type { MedicationToday } from '@/hooks/use-todays-medications';
 import { formatDuration } from '@/lib/format-time';
 
 type ShiftControlProps = {
-  patientId: string;
   userId: string;
   activeShift: ActiveShift | null;
   isMyShift: boolean;
+  medications: MedicationToday[];
+  medicationsLoading: boolean;
+  refetchMedications: () => void;
+  onLogMedication: (
+    medicationId: string,
+    status: MedicationLogStatus,
+    administeredBy: string,
+    notes?: string
+  ) => Promise<{ error: string | null }>;
   onStartShift: () => Promise<{ error: string | null }>;
-  onLogLastKnownWell: () => Promise<{ error: string | null }>;
-  onLogIntake: (type: 'food' | 'fluid', amount: string) => Promise<{ error: string | null }>;
+  onLogIntake: (
+    type: 'food' | 'fluid',
+    amount: string,
+    notes?: string
+  ) => Promise<{ error: string | null }>;
+  onLogStatusCheck: (
+    status: CheckInStatus,
+    notes?: string
+  ) => Promise<{ error: string | null }>;
   onRaiseFlag: (severity: Severity, description: string) => Promise<{ error: string | null }>;
   draftHandoffSummary: () => string;
   onEndShift: (summary: string) => Promise<{ error: string | null }>;
@@ -25,13 +42,16 @@ type ShiftControlProps = {
 };
 
 export function ShiftControl({
-  patientId,
   userId,
   activeShift,
   isMyShift,
+  medications,
+  medicationsLoading,
+  refetchMedications,
+  onLogMedication,
   onStartShift,
-  onLogLastKnownWell,
   onLogIntake,
+  onLogStatusCheck,
   onRaiseFlag,
   draftHandoffSummary,
   onEndShift,
@@ -42,7 +62,7 @@ export function ShiftControl({
   const [endShiftVisible, setEndShiftVisible] = useState(false);
   const [medicationVisible, setMedicationVisible] = useState(false);
   const [intakeVisible, setIntakeVisible] = useState(false);
-  const [flagVisible, setFlagVisible] = useState(false);
+  const [checkInVisible, setCheckInVisible] = useState(false);
   const [, forceTick] = useState(0);
 
   const accent = useThemeColor({}, 'accent');
@@ -110,13 +130,10 @@ export function ShiftControl({
         <ActionTile icon="drop.fill" label="Log Intake" onPress={() => setIntakeVisible(true)} />
         <ActionTile
           icon="checkmark.circle.fill"
-          label="Log LKW"
-          onPress={async () => {
-            const { error } = await onLogLastKnownWell();
-            onToast(error ? `Couldn't log: ${error}` : 'Last known well logged');
-          }}
+          label="Check In"
+          onPress={() => setCheckInVisible(true)}
+          wide
         />
-        <ActionTile icon="flag.fill" label="Raise a Flag" onPress={() => setFlagVisible(true)} />
       </View>
 
       <Pressable
@@ -140,8 +157,11 @@ export function ShiftControl({
       />
       <LogMedicationSheet
         visible={medicationVisible}
-        patientId={patientId}
         userId={userId}
+        items={medications}
+        loading={medicationsLoading}
+        refetch={refetchMedications}
+        logMedication={onLogMedication}
         onClose={() => setMedicationVisible(false)}
         onToast={onToast}
       />
@@ -150,10 +170,23 @@ export function ShiftControl({
         onClose={() => setIntakeVisible(false)}
         onConfirm={onLogIntake}
       />
-      <RaiseFlagSheet
-        visible={flagVisible}
-        onClose={() => setFlagVisible(false)}
-        onConfirm={onRaiseFlag}
+      <CheckInSheet
+        visible={checkInVisible}
+        onClose={() => setCheckInVisible(false)}
+        onConfirm={async (status, notes) => {
+          const statusResult = await onLogStatusCheck(status, notes);
+          if (statusResult.error) return statusResult;
+
+          if (status === 'Concerning' || status === 'Urgent') {
+            const severity: Severity = status === 'Urgent' ? 'high' : 'med';
+            const description = notes || `Flagged via Check In: ${status}`;
+            const flagResult = await onRaiseFlag(severity, description);
+            if (flagResult.error) return flagResult;
+          }
+
+          onToast('Checked in');
+          return { error: null };
+        }}
       />
     </View>
   );

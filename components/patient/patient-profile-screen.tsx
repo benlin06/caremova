@@ -1,15 +1,32 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LogEntryDetailSheet } from '@/components/logs/log-entry-detail-sheet';
+import { LogEntryRow } from '@/components/logs/log-entry-row';
 import { AddMedicationSheet } from '@/components/shift/add-medication-sheet';
+import { EditMedicationSheet } from '@/components/shift/edit-medication-sheet';
+import { EditPatientSheet } from '@/components/patient/edit-patient-sheet';
+import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Toast } from '@/components/ui/toast';
+import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
 import { useCareTeam, type MembershipRole } from '@/hooks/use-care-team';
-import { useMedications } from '@/hooks/use-medications';
+import { useMedications, type Medication } from '@/hooks/use-medications';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
-import { formatDob } from '@/lib/format-time';
+import { parseConditions } from '@/lib/conditions';
+import { computeAge, formatDob } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
+
+function formatAgeSex(dob: string | null, sex: string | null): string | null {
+  const parts: string[] = [];
+  if (dob) parts.push(String(computeAge(dob)));
+  if (sex) parts.push(sex[0].toUpperCase());
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+const LOG_PAGE_SIZE = 15;
 
 const ROLE_LABEL: Record<MembershipRole, string> = {
   primary_caretaker: 'Primary Caretaker',
@@ -51,12 +68,41 @@ export function PatientProfileScreen() {
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
   const accent = useThemeColor({}, 'accent');
+  const danger = useThemeColor({}, 'danger');
 
-  const { patient } = usePatientContext();
-  const { medications, loading: medsLoading, addMedication } = useMedications(patient.id);
+  const { patient, updatePatient } = usePatientContext();
+  const { medications, loading: medsLoading, addMedication, updateMedication } = useMedications(patient.id);
   const { members, loading: teamLoading } = useCareTeam(patient.id);
-  const { message, showToast } = useToast();
+  const {
+    entries: logEntries,
+    loading: logsLoading,
+    error: logsError,
+    refetch: refetchLogs,
+    deleteEntry,
+    updateEntryTimestamp,
+  } = useActivityLog(patient.id);
+
+  // Tabs stay mounted when inactive, so without this anything logged from
+  // the Shift tab (intake, medications, check-ins, flags) would never show
+  // up here until a full reload.
+  useFocusEffect(
+    useCallback(() => {
+      refetchLogs();
+    }, [refetchLogs])
+  );
+  const { message, action, showToast } = useToast();
   const [addVisible, setAddVisible] = useState(false);
+  const [editVisible, setEditVisible] = useState(false);
+  const [editingMedication, setEditingMedication] = useState<Medication | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<ActivityLogEntry | null>(null);
+  const [logsExpanded, setLogsExpanded] = useState(false);
+  const ageSex = formatAgeSex(patient.dob, patient.sex);
+  const conditions = parseConditions(patient.primary_conditions);
+
+  const handleDelete = (entry: ActivityLogEntry) => {
+    const { undo } = deleteEntry(entry);
+    showToast(`Deleted "${entry.title}"`, { action: { label: 'Undo', onPress: undo }, durationMs: 5000 });
+  };
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
@@ -64,15 +110,29 @@ export function PatientProfileScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <Text style={[styles.name, { color: text }]}>{patient.name}</Text>
+          <View style={styles.headerTop}>
+            <View style={styles.headerIdentity}>
+              <Text style={[styles.name, { color: text }]}>{patient.name}</Text>
+              {ageSex && <Text style={[styles.ageSex, { color: muted }]}>{ageSex}</Text>}
+            </View>
+            <Pressable onPress={() => setEditVisible(true)} hitSlop={8}>
+              <Text style={[styles.addLink, { color: accent }]}>Edit</Text>
+            </Pressable>
+          </View>
           {patient.dob && (
             <Text style={[styles.dob, { color: muted }]}>Born {formatDob(patient.dob)}</Text>
           )}
         </View>
 
-        {patient.primary_conditions && (
+        {conditions.length > 0 && (
           <SectionCard title="Primary Conditions">
-            <Text style={[styles.bodyText, { color: text }]}>{patient.primary_conditions}</Text>
+            <View style={styles.conditionsRow}>
+              {conditions.map((condition, i) => (
+                <View key={`${condition}-${i}`} style={[styles.conditionTag, { backgroundColor: border }]}>
+                  <Text style={[styles.conditionTagText, { color: text }]}>{condition}</Text>
+                </View>
+              ))}
+            </View>
           </SectionCard>
         )}
 
@@ -89,12 +149,20 @@ export function PatientProfileScreen() {
             <Text style={[styles.bodyText, { color: muted }]}>No medications yet.</Text>
           ) : (
             medications.map((med, i) => (
-              <View
+              <Pressable
                 key={med.id}
-                style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
-                <Text style={[styles.rowTitle, { color: text }]}>{med.name}</Text>
-                {med.dosage && <Text style={[styles.rowMeta, { color: muted }]}>{med.dosage}</Text>}
-              </View>
+                onPress={() => setEditingMedication(med)}
+                style={({ pressed }) => [
+                  styles.row,
+                  i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                  pressed && styles.rowPressed,
+                ]}>
+                <View style={styles.rowLeft}>
+                  <Text style={[styles.rowTitle, { color: text }]}>{med.name}</Text>
+                  {med.dosage && <Text style={[styles.rowMeta, { color: muted }]}>{med.dosage}</Text>}
+                </View>
+                <IconSymbol name="pencil" size={16} color={muted} />
+              </Pressable>
             ))
           )}
         </SectionCard>
@@ -115,6 +183,30 @@ export function PatientProfileScreen() {
             ))
           )}
         </SectionCard>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: muted }]}>Activity Log</Text>
+          {logsLoading ? (
+            <ActivityIndicator />
+          ) : logsError ? (
+            <Text style={[styles.bodyText, { color: danger }]}>{logsError}</Text>
+          ) : logEntries.length === 0 ? (
+            <Text style={[styles.bodyText, { color: muted }]}>Nothing logged for {patient.name} yet.</Text>
+          ) : (
+            <View style={styles.logList}>
+              {(logsExpanded ? logEntries : logEntries.slice(0, LOG_PAGE_SIZE)).map((entry) => (
+                <LogEntryRow key={entry.id} entry={entry} onPress={() => setSelectedEntry(entry)} />
+              ))}
+              {!logsExpanded && logEntries.length > LOG_PAGE_SIZE && (
+                <Pressable onPress={() => setLogsExpanded(true)} hitSlop={8} style={styles.seeFullHistory}>
+                  <Text style={[styles.addLink, { color: accent }]}>
+                    See full history ({logEntries.length - LOG_PAGE_SIZE} more)
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+        </View>
       </ScrollView>
 
       <AddMedicationSheet
@@ -126,7 +218,38 @@ export function PatientProfileScreen() {
           return result;
         }}
       />
-      <Toast message={message} />
+      <EditMedicationSheet
+        visible={!!editingMedication}
+        medication={editingMedication}
+        onClose={() => setEditingMedication(null)}
+        onSave={async (id, fields) => {
+          const result = await updateMedication(id, fields);
+          if (!result.error) showToast(`${fields.name} updated`);
+          return result;
+        }}
+      />
+      <EditPatientSheet
+        visible={editVisible}
+        patient={patient}
+        onClose={() => setEditVisible(false)}
+        onSave={async (fields) => {
+          const result = await updatePatient(fields);
+          if (!result.error) showToast('Patient updated');
+          return result;
+        }}
+      />
+      <LogEntryDetailSheet
+        visible={!!selectedEntry}
+        entry={selectedEntry}
+        onClose={() => setSelectedEntry(null)}
+        onSaveTimestamp={async (entry, newIso) => {
+          const result = await updateEntryTimestamp(entry, newIso);
+          if (!result.error) showToast('Timestamp updated');
+          return result;
+        }}
+        onDelete={handleDelete}
+      />
+      <Toast message={message} action={action} />
     </View>
   );
 }
@@ -143,9 +266,24 @@ const styles = StyleSheet.create({
   header: {
     gap: 2,
   },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerIdentity: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    flexShrink: 1,
+  },
   name: {
     fontSize: 24,
     fontWeight: '700',
+  },
+  ageSex: {
+    fontSize: 16,
+    fontWeight: '600',
   },
   dob: {
     fontSize: 14,
@@ -178,6 +316,21 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     padding: 12,
   },
+  conditionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    padding: 12,
+  },
+  conditionTag: {
+    borderRadius: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  conditionTagText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -185,11 +338,25 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 12,
   },
+  rowPressed: {
+    opacity: 0.6,
+  },
+  rowLeft: {
+    flexShrink: 1,
+    gap: 1,
+  },
   rowTitle: {
     fontSize: 15,
     fontWeight: '600',
   },
   rowMeta: {
     fontSize: 13,
+  },
+  logList: {
+    gap: 8,
+  },
+  seeFullHistory: {
+    alignSelf: 'center',
+    paddingVertical: 10,
   },
 });

@@ -8,6 +8,14 @@ export type Patient = {
   dob: string | null;
   photo_url: string | null;
   primary_conditions: string | null;
+  sex: string | null;
+};
+
+export type PatientEditableFields = {
+  name: string;
+  dob: string | null;
+  primary_conditions: string | null;
+  sex: string | null;
 };
 
 type MembershipRow = {
@@ -37,7 +45,7 @@ export function usePatient(userId: string | null) {
     setLoading(true);
     const { data, error } = await supabase
       .from('patient_membership')
-      .select('patient:patient_id(id, name, dob, photo_url, primary_conditions)')
+      .select('patient:patient_id(id, name, dob, photo_url, primary_conditions, sex)')
       .eq('user_id', userId)
       .eq('status', 'active')
       .limit(1);
@@ -52,5 +60,22 @@ export function usePatient(userId: string | null) {
     fetchPatient();
   }, [fetchPatient]);
 
-  return { patient, loading, refetch: fetchPatient };
+  const updatePatient = useCallback(
+    async (fields: PatientEditableFields) => {
+      if (!patient) return { error: 'Not ready yet' };
+      const { data, error } = await supabase
+        .from('patient')
+        .update(fields)
+        .eq('id', patient.id)
+        .select('id, name, dob, photo_url, primary_conditions, sex')
+        .single();
+      if (error) return { error: error.message };
+      if (!mountedRef.current) return { error: null };
+      setPatient(data);
+      return { error: null };
+    },
+    [patient]
+  );
+
+  return { patient, loading, refetch: fetchPatient, updatePatient };
 }

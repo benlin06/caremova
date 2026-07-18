@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { MedicationScheduleFields } from '@/components/shift/medication-schedule-fields';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
+import type { Medication, MedicationFields } from '@/hooks/use-medications';
+import { useThemeColor } from '@/hooks/use-theme-color';
+import type { MedicationFrequency } from '@/lib/medication-schedule';
+
+type EditMedicationSheetProps = {
+  visible: boolean;
+  medication: Medication | null;
+  onClose: () => void;
+  onSave: (id: string, fields: MedicationFields) => Promise<{ error: string | null }>;
+};
+
+export function EditMedicationSheet({ visible, medication, onClose, onSave }: EditMedicationSheetProps) {
+  const [name, setName] = useState('');
+  const [dosage, setDosage] = useState('');
+  const [schedule, setSchedule] = useState('');
+  const [frequency, setFrequency] = useState<MedicationFrequency>('daily');
+  const [days, setDays] = useState<number[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const text = useThemeColor({}, 'text');
+  const muted = useThemeColor({}, 'muted');
+  const border = useThemeColor({}, 'border');
+  const surface = useThemeColor({}, 'surface');
+  const accent = useThemeColor({}, 'accent');
+  const danger = useThemeColor({}, 'danger');
+
+  useEffect(() => {
+    if (visible && medication) {
+      setName(medication.name);
+      setDosage(medication.dosage ?? '');
+      setSchedule(medication.scheduleText ?? '');
+      setFrequency(medication.frequency);
+      setDays(medication.days);
+      setErrorMessage(null);
+    }
+  }, [visible, medication]);
+
+  if (!medication) return null;
+
+  const handleSave = async () => {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErrorMessage('Medication name is required.');
+      return;
+    }
+    if (frequency === 'weekly' && days.length === 0) {
+      setErrorMessage('Pick at least one day for this medication.');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMessage(null);
+    const { error } = await onSave(medication.id, {
+      name: trimmedName,
+      dosage: dosage.trim() || null,
+      scheduleText: schedule.trim() || null,
+      frequency,
+      days,
+    });
+    setSubmitting(false);
+    if (error) {
+      setErrorMessage(error);
+      return;
+    }
+    onClose();
+  };
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose}>
+      <View style={styles.content}>
+        <Text style={[styles.title, { color: text }]}>Edit Medication</Text>
+
+        <TextInput
+          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+          placeholder="Medication name"
+          placeholderTextColor={muted}
+          value={name}
+          onChangeText={setName}
+          editable={!submitting}
+        />
+        <TextInput
+          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+          placeholder="Dosage (e.g. 10mg)"
+          placeholderTextColor={muted}
+          value={dosage}
+          onChangeText={setDosage}
+          editable={!submitting}
+        />
+        <MedicationScheduleFields
+          frequency={frequency}
+          onFrequencyChange={setFrequency}
+          days={days}
+          onDaysChange={setDays}
+          disabled={submitting}
+        />
+        <TextInput
+          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+          placeholder="Time details (e.g. Twice daily, 8am/8pm)"
+          placeholderTextColor={muted}
+          value={schedule}
+          onChangeText={setSchedule}
+          editable={!submitting}
+        />
+
+        {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
+
+        <Pressable
+          onPress={handleSave}
+          disabled={submitting}
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: accent },
+            (pressed || submitting) && styles.dim,
+          ]}>
+          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Save Changes</Text>}
+        </Pressable>
+      </View>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    paddingBottom: 8,
+    gap: 12,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  input: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    padding: 14,
+    fontSize: 15,
+  },
+  error: {
+    fontSize: 14,
+  },
+  button: {
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  dim: {
+    opacity: 0.6,
+  },
+  buttonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+});

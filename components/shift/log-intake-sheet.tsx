@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { PillSelect } from '@/components/ui/pill-select';
@@ -11,7 +11,11 @@ type IntakeAmount = 'all' | 'most' | 'some' | 'none';
 type LogIntakeSheetProps = {
   visible: boolean;
   onClose: () => void;
-  onConfirm: (type: IntakeType, amount: IntakeAmount) => Promise<{ error: string | null }>;
+  onConfirm: (
+    type: IntakeType,
+    amount: IntakeAmount,
+    notes?: string
+  ) => Promise<{ error: string | null }>;
 };
 
 const TYPE_OPTIONS: { value: IntakeType; label: string }[] = [
@@ -29,11 +33,14 @@ const AMOUNT_OPTIONS: { value: IntakeAmount; label: string }[] = [
 export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetProps) {
   const [type, setType] = useState<IntakeType | null>(null);
   const [amount, setAmount] = useState<IntakeAmount | null>(null);
+  const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
+  const border = useThemeColor({}, 'border');
+  const surface = useThemeColor({}, 'surface');
   const accent = useThemeColor({}, 'accent');
   const danger = useThemeColor({}, 'danger');
 
@@ -41,6 +48,7 @@ export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetPr
     if (visible) {
       setType(null);
       setAmount(null);
+      setNotes('');
       setErrorMessage(null);
     }
   }, [visible]);
@@ -49,7 +57,7 @@ export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetPr
     if (!type || !amount) return;
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await onConfirm(type, amount);
+    const { error } = await onConfirm(type, amount, notes.trim() || undefined);
     setSubmitting(false);
     if (error) {
       setErrorMessage(error);
@@ -77,6 +85,15 @@ export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetPr
             disabled={submitting}
           />
         </View>
+
+        <TextInput
+          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+          placeholder="Notes (optional)"
+          placeholderTextColor={muted}
+          value={notes}
+          onChangeText={setNotes}
+          editable={!submitting}
+        />
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
 
@@ -116,6 +133,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
+  },
+  input: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    padding: 14,
+    fontSize: 15,
   },
   error: {
     fontSize: 14,

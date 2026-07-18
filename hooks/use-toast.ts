@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useToast(durationMs = 2200) {
+export type ToastAction = { label: string; onPress: () => void };
+
+export function useToast(defaultDurationMs = 2200) {
   const [message, setMessage] = useState<string | null>(null);
+  const [action, setAction] = useState<ToastAction | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback(
-    (text: string) => {
+    (text: string, options?: { action?: ToastAction; durationMs?: number }) => {
       if (timer.current) clearTimeout(timer.current);
       setMessage(text);
-      timer.current = setTimeout(() => setMessage(null), durationMs);
+      setAction(options?.action ?? null);
+      timer.current = setTimeout(() => {
+        setMessage(null);
+        setAction(null);
+      }, options?.durationMs ?? defaultDurationMs);
     },
-    [durationMs]
+    [defaultDurationMs]
   );
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
 
-  return { message, showToast };
+  return { message, action, showToast };
 }
