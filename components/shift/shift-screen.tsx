@@ -29,6 +29,7 @@ export function ShiftScreen() {
     openFlags,
     lastStatus,
     activeShift,
+    activeSleep,
     isMyShift,
     shiftSummary,
     refreshShiftActivity,
@@ -38,6 +39,9 @@ export function ShiftScreen() {
     logIntake,
     logStatusCheck,
     raiseFlag,
+    startSleep,
+    endSleep,
+    logCompletedSleep,
   } = useShiftScreen(patient.id, user.id);
   // Single source of truth for today's medication statuses — the card and
   // the Log Medication sheet must share one instance so logging in the
@@ -99,6 +103,10 @@ export function ShiftScreen() {
           draftHandoffSummary={draftHandoffSummary}
           onEndShift={endShift}
           onToast={showToast}
+          activeSleep={activeSleep}
+          onStartSleep={startSleep}
+          onEndSleep={endSleep}
+          onLogCompletedSleep={logCompletedSleep}
         />
       </ScrollView>
       <Toast message={message} action={action} />

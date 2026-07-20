@@ -31,6 +31,9 @@ const MAPPING = {
   'message.fill': 'chat',
   'person.crop.circle.fill': 'account-circle',
   'pencil': 'edit',
+  'person.badge.plus': 'person-add',
+  'xmark': 'close',
+  'moon.fill': 'bedtime',
 } as IconMapping;
 
 /**

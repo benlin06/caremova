@@ -2,7 +2,9 @@ import { createContext, useContext, type PropsWithChildren } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { CreatePatientScreen } from '@/components/shift/create-patient-screen';
+import { InviteAcceptGate } from '@/components/patient/invite-accept-gate';
 import { useAppUser, type AppUser } from '@/hooks/use-app-user';
+import { useMyInvites } from '@/hooks/use-my-invites';
 import { usePatient, type Patient, type PatientEditableFields } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
@@ -32,8 +34,23 @@ export function PatientProvider({ children }: PropsWithChildren) {
     refetch: refetchPatient,
     updatePatient,
   } = usePatient(user?.id ?? null);
+  // Fetched unconditionally (not gated on "no patient yet") so its loading
+  // state settles in step with patientLoading instead of one render behind
+  // it — gating this on `!patient` created a frame where patient had just
+  // resolved to null but the invites hook's argument had only just flipped
+  // from null to the real user id, so its (still-stale) `invites: []` was
+  // read before the real fetch even started, flashing CreatePatientScreen
+  // for a user who actually had a pending invite. The extra query this
+  // costs for users who already have an active patient is cheap and only
+  // ever runs once per app load.
+  const {
+    invites,
+    loading: invitesLoading,
+    accept,
+    decline,
+  } = useMyInvites(user?.id ?? null);
 
-  if (userLoading || patientLoading) {
+  if (userLoading || patientLoading || (!patient && invitesLoading)) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: background }}>
         <ActivityIndicator />
@@ -41,7 +58,24 @@ export function PatientProvider({ children }: PropsWithChildren) {
     );
   }
 
-  if (!user || !patient) {
+  if (!user) {
+    return <CreatePatientScreen onCreated={refetchPatient} />;
+  }
+
+  if (!patient) {
+    if (invites.length > 0) {
+      return (
+        <InviteAcceptGate
+          invites={invites}
+          onAccept={async (id) => {
+            const result = await accept(id);
+            if (!result.error) await refetchPatient();
+            return result;
+          }}
+          onDecline={decline}
+        />
+      );
+    }
     return <CreatePatientScreen onCreated={refetchPatient} />;
   }
 

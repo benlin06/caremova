@@ -6,9 +6,10 @@ import { CheckInSheet } from '@/components/shift/check-in-sheet';
 import { EndShiftSheet } from '@/components/shift/end-shift-sheet';
 import { LogIntakeSheet } from '@/components/shift/log-intake-sheet';
 import { LogMedicationSheet } from '@/components/shift/log-medication-sheet';
+import { LogSleepSheet } from '@/components/shift/log-sleep-sheet';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
-import type { ActiveShift, CheckInStatus, Severity } from '@/hooks/use-shift-screen';
+import type { ActiveShift, CheckInStatus, Severity, SleepSession } from '@/hooks/use-shift-screen';
 import type { MedicationToday } from '@/hooks/use-todays-medications';
 import { formatDuration } from '@/lib/format-time';
 
@@ -39,6 +40,10 @@ type ShiftControlProps = {
   draftHandoffSummary: () => string;
   onEndShift: (summary: string) => Promise<{ error: string | null }>;
   onToast: (message: string) => void;
+  activeSleep: SleepSession | null;
+  onStartSleep: (startIso: string, notes?: string) => Promise<{ error: string | null }>;
+  onEndSleep: (endIso: string, notes?: string) => Promise<{ error: string | null }>;
+  onLogCompletedSleep: (startIso: string, endIso: string, notes?: string) => Promise<{ error: string | null }>;
 };
 
 export function ShiftControl({
@@ -56,6 +61,10 @@ export function ShiftControl({
   draftHandoffSummary,
   onEndShift,
   onToast,
+  activeSleep,
+  onStartSleep,
+  onEndSleep,
+  onLogCompletedSleep,
 }: ShiftControlProps) {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -63,6 +72,7 @@ export function ShiftControl({
   const [medicationVisible, setMedicationVisible] = useState(false);
   const [intakeVisible, setIntakeVisible] = useState(false);
   const [checkInVisible, setCheckInVisible] = useState(false);
+  const [sleepVisible, setSleepVisible] = useState(false);
   const [, forceTick] = useState(0);
 
   const accent = useThemeColor({}, 'accent');
@@ -125,15 +135,18 @@ export function ShiftControl({
         On shift · {formatDuration(activeShift.started_at)}
       </Text>
 
+      {/* Four equal-weight actions read better as a 2x2 grid than three
+          squares plus one full-width tile, so Check In lost its `wide`
+          treatment here to make room for Log Sleep without overcrowding. */}
       <View style={styles.grid}>
         <ActionTile icon="pills.fill" label="Log Medication" onPress={() => setMedicationVisible(true)} />
         <ActionTile icon="drop.fill" label="Log Intake" onPress={() => setIntakeVisible(true)} />
         <ActionTile
-          icon="checkmark.circle.fill"
-          label="Check In"
-          onPress={() => setCheckInVisible(true)}
-          wide
+          icon="moon.fill"
+          label={activeSleep ? 'End Sleep' : 'Log Sleep'}
+          onPress={() => setSleepVisible(true)}
         />
+        <ActionTile icon="checkmark.circle.fill" label="Check In" onPress={() => setCheckInVisible(true)} />
       </View>
 
       <Pressable
@@ -186,6 +199,26 @@ export function ShiftControl({
 
           onToast('Checked in');
           return { error: null };
+        }}
+      />
+      <LogSleepSheet
+        visible={sleepVisible}
+        activeSleep={activeSleep}
+        onClose={() => setSleepVisible(false)}
+        onStart={async (startIso, notes) => {
+          const result = await onStartSleep(startIso, notes);
+          if (!result.error) onToast('Sleep started');
+          return result;
+        }}
+        onEnd={async (endIso, notes) => {
+          const result = await onEndSleep(endIso, notes);
+          if (!result.error) onToast('Sleep ended');
+          return result;
+        }}
+        onLogCompleted={async (startIso, endIso, notes) => {
+          const result = await onLogCompletedSleep(startIso, endIso, notes);
+          if (!result.error) onToast('Sleep logged');
+          return result;
         }}
       />
     </View>

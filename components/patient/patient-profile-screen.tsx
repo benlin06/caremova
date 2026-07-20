@@ -8,16 +8,21 @@ import { LogEntryRow } from '@/components/logs/log-entry-row';
 import { AddMedicationSheet } from '@/components/shift/add-medication-sheet';
 import { EditMedicationSheet } from '@/components/shift/edit-medication-sheet';
 import { EditPatientSheet } from '@/components/patient/edit-patient-sheet';
+import { InviteSheet } from '@/components/patient/invite-sheet';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Toast } from '@/components/ui/toast';
 import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
-import { useCareTeam, type MembershipRole } from '@/hooks/use-care-team';
+import { useCareTeam } from '@/hooks/use-care-team';
+import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
+import { useMyRole } from '@/hooks/use-my-role';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { parseConditions } from '@/lib/conditions';
 import { computeAge, formatDob } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
+import { assignableRoles, ROLE_LABEL } from '@/lib/roles';
 
 function formatAgeSex(dob: string | null, sex: string | null): string | null {
   const parts: string[] = [];
@@ -27,13 +32,6 @@ function formatAgeSex(dob: string | null, sex: string | null): string | null {
 }
 
 const LOG_PAGE_SIZE = 15;
-
-const ROLE_LABEL: Record<MembershipRole, string> = {
-  primary_caretaker: 'Primary Caretaker',
-  caretaker: 'Caretaker',
-  family: 'Family',
-  family_admin: 'Family Admin',
-};
 
 function SectionCard({
   title,
@@ -70,9 +68,12 @@ export function PatientProfileScreen() {
   const accent = useThemeColor({}, 'accent');
   const danger = useThemeColor({}, 'danger');
 
-  const { patient, updatePatient } = usePatientContext();
+  const { user, patient, updatePatient } = usePatientContext();
   const { medications, loading: medsLoading, addMedication, updateMedication } = useMedications(patient.id);
-  const { members, loading: teamLoading } = useCareTeam(patient.id);
+  const { members, loading: teamLoading, refetch: refetchTeam } = useCareTeam(patient.id);
+  const { role: myRole } = useMyRole(patient.id);
+  const canInvite = myRole === 'primary_caretaker' || myRole === 'family_admin';
+  const { invites, sendInvite, cancelInvite } = useInvites(patient.id, canInvite ? user.id : null);
   const {
     entries: logEntries,
     loading: logsLoading,
@@ -84,17 +85,21 @@ export function PatientProfileScreen() {
 
   // Tabs stay mounted when inactive, so without this anything logged from
   // the Shift tab (intake, medications, check-ins, flags) would never show
-  // up here until a full reload.
+  // up here until a full reload. Care Team is included so a newly-accepted
+  // invite shows up as soon as this tab regains focus.
   useFocusEffect(
     useCallback(() => {
       refetchLogs();
-    }, [refetchLogs])
+      refetchTeam();
+    }, [refetchLogs, refetchTeam])
   );
   const { message, action, showToast } = useToast();
   const [addVisible, setAddVisible] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
+  const [inviteVisible, setInviteVisible] = useState(false);
   const [editingMedication, setEditingMedication] = useState<Medication | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<ActivityLogEntry | null>(null);
+  const [cancelingInvite, setCancelingInvite] = useState<PendingInvite | null>(null);
   const [logsExpanded, setLogsExpanded] = useState(false);
   const ageSex = formatAgeSex(patient.dob, patient.sex);
   const conditions = parseConditions(patient.primary_conditions);
@@ -167,7 +172,15 @@ export function PatientProfileScreen() {
           )}
         </SectionCard>
 
-        <SectionCard title="Care Team">
+        <SectionCard
+          title="Care Team"
+          headerRight={
+            canInvite ? (
+              <Pressable onPress={() => setInviteVisible(true)} hitSlop={8}>
+                <Text style={[styles.addLink, { color: accent }]}>+ Invite</Text>
+              </Pressable>
+            ) : undefined
+          }>
           {teamLoading ? (
             <ActivityIndicator />
           ) : members.length === 0 ? (
@@ -183,6 +196,24 @@ export function PatientProfileScreen() {
             ))
           )}
         </SectionCard>
+
+        {canInvite && invites.length > 0 && (
+          <SectionCard title="Pending Invites">
+            {invites.map((invite, i) => (
+              <View
+                key={invite.id}
+                style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
+                <View style={styles.rowLeft}>
+                  <Text style={[styles.rowTitle, { color: text }]}>{invite.email}</Text>
+                  <Text style={[styles.rowMeta, { color: muted }]}>{ROLE_LABEL[invite.role]}</Text>
+                </View>
+                <Pressable onPress={() => setCancelingInvite(invite)} hitSlop={8}>
+                  <IconSymbol name="xmark" size={16} color={muted} />
+                </Pressable>
+              </View>
+            ))}
+          </SectionCard>
+        )}
 
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: muted }]}>Activity Log</Text>
@@ -236,6 +267,31 @@ export function PatientProfileScreen() {
           const result = await updatePatient(fields);
           if (!result.error) showToast('Patient updated');
           return result;
+        }}
+      />
+      <InviteSheet
+        visible={inviteVisible}
+        allowedRoles={assignableRoles(myRole)}
+        onClose={() => setInviteVisible(false)}
+        onInvite={async (email, role) => {
+          const result = await sendInvite(email, role);
+          if (!result.error && !result.needsSignup) showToast(`Invited ${email}`);
+          return result;
+        }}
+      />
+      <ConfirmDialog
+        visible={!!cancelingInvite}
+        title="Cancel this invite?"
+        message={cancelingInvite ? `${cancelingInvite.email} won't be able to accept it anymore.` : ''}
+        confirmLabel="Cancel Invite"
+        destructive
+        onCancel={() => setCancelingInvite(null)}
+        onConfirm={async () => {
+          if (!cancelingInvite) return;
+          const invite = cancelingInvite;
+          setCancelingInvite(null);
+          const result = await cancelInvite(invite.id);
+          if (!result.error) showToast(`Invite to ${invite.email} canceled`);
         }}
       />
       <LogEntryDetailSheet

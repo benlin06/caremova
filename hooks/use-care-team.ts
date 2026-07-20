@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { supabase } from '@/lib/supabase';
 
@@ -30,29 +30,31 @@ export function useCareTeam(patientId: string | null) {
     };
   }, []);
 
-  useEffect(() => {
+  const refetch = useCallback(async () => {
     if (!patientId) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    supabase
+    const { data } = await supabase
       .from('patient_membership')
       .select('id, role, member:user_id(name)')
       .eq('patient_id', patientId)
-      .eq('status', 'active')
-      .then(({ data }) => {
-        if (!mountedRef.current) return;
-        const rows = (data as MembershipRow[] | null) ?? [];
-        const mapped = rows.map((row) => {
-          const member = Array.isArray(row.member) ? row.member[0] : row.member;
-          return { id: row.id, name: member?.name ?? 'Unknown', role: row.role };
-        });
-        mapped.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
-        setMembers(mapped);
-        setLoading(false);
-      });
+      .eq('status', 'active');
+    if (!mountedRef.current) return;
+    const rows = (data as MembershipRow[] | null) ?? [];
+    const mapped = rows.map((row) => {
+      const member = Array.isArray(row.member) ? row.member[0] : row.member;
+      return { id: row.id, name: member?.name ?? 'Unknown', role: row.role };
+    });
+    mapped.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
+    setMembers(mapped);
+    setLoading(false);
   }, [patientId]);
 
-  return { members, loading };
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  return { members, loading, refetch };
 }

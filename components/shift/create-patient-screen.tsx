@@ -98,6 +98,16 @@ export function CreatePatientScreen({ onCreated }: CreatePatientScreenProps) {
             <Text style={styles.buttonText}>Create</Text>
           )}
         </Pressable>
+
+        {/* Without this, an account that lands here (e.g. after declining
+            every pending invite) has no way back to the sign-in screen —
+            there's no tab bar yet to reach Profile's sign-out button from. */}
+        <Pressable
+          onPress={() => supabase.auth.signOut()}
+          hitSlop={8}
+          style={({ pressed }) => [styles.signOut, pressed && styles.dim]}>
+          <Text style={[styles.signOutText, { color: muted }]}>Sign Out</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -145,5 +155,13 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '700',
+  },
+  signOut: {
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  signOutText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

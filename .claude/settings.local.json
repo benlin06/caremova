@@ -104,7 +104,14 @@
       "Bash(timeout 90 bash -c 'until curl -sf http://localhost:8081 >/dev/null 2>&1; do sleep 2; done')",
       "Bash(curl -s https://lwraxqpfbzazddrwdmwa.supabase.co/rest/v1/medication?select=name,schedule -H 'apikey: sb_publishable_BJHGr2QwCiNZY6nh-iX-DA_isRM96xn' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
       "Bash(curl -s https://lwraxqpfbzazddrwdmwa.supabase.co/rest/v1/intake_log?select=type,amount,timestamp -H 'apikey: sb_publishable_BJHGr2QwCiNZY6nh-iX-DA_isRM96xn' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
-      "Bash(curl -s https://lwraxqpfbzazddrwdmwa.supabase.co/rest/v1/medication_log?select=status,administered_time -H 'apikey: sb_publishable_BJHGr2QwCiNZY6nh-iX-DA_isRM96xn' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')"
+      "Bash(curl -s https://lwraxqpfbzazddrwdmwa.supabase.co/rest/v1/medication_log?select=status,administered_time -H 'apikey: sb_publishable_BJHGr2QwCiNZY6nh-iX-DA_isRM96xn' -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(echo \"EXIT: $?\")",
+      "Skill(code-review)",
+      "Bash(echo \"started pid $!\")",
+      "Bash(curl -s -X POST https://lwraxqpfbzazddrwdmwa.supabase.co/auth/v1/signup -H 'apikey: sb_publishable_BJHGr2QwCiNZY6nh-iX-DA_isRM96xn' -H 'Content-Type: application/json' -d '{\"email\":\"carethread.test.primary@example.com\",\"password\":\"TestPass123!\",\"data\":{\"name\":\"Test Primary Caretaker\"}}')",
+      "Bash(echo \"TSC EXIT: $?\")",
+      "Bash(echo \"LINT EXIT: $?\")",
+      "Bash(echo \"tsc exit: $?\")"
     ]
   }
 }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { formatDuration } from '@/lib/format-time';
 import { supabase } from '@/lib/supabase';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { Severity } from '@/hooks/use-shift-screen';
 
-export type ActivityLogKind = 'medication' | 'intake' | 'lkw' | 'statusCheck' | 'flag';
+export type ActivityLogKind = 'medication' | 'intake' | 'lkw' | 'statusCheck' | 'sleep' | 'flag';
 
 export type ActivityLogEntry = {
   id: string;
@@ -25,6 +26,7 @@ const TABLE_BY_KIND: Record<ActivityLogKind, { table: string; timestampColumn: s
   intake: { table: 'intake_log', timestampColumn: 'timestamp' },
   lkw: { table: 'intake_log', timestampColumn: 'timestamp' },
   statusCheck: { table: 'intake_log', timestampColumn: 'timestamp' },
+  sleep: { table: 'intake_log', timestampColumn: 'timestamp' },
   flag: { table: 'issue_flag', timestampColumn: null },
 };
 
@@ -80,7 +82,7 @@ export function useActivityLog(patientId: string | null) {
         .order('administered_time', { ascending: false }),
       supabase
         .from('intake_log')
-        .select('id, type, timestamp, amount, detail, logged_by:logged_by(name)')
+        .select('id, type, timestamp, end_time, amount, detail, logged_by:logged_by(name)')
         .eq('patient_id', patientId)
         .order('timestamp', { ascending: false }),
       supabase
@@ -128,6 +130,19 @@ export function useActivityLog(patientId: string | null) {
           kind: 'statusCheck',
           timestamp: row.timestamp,
           title: row.amount ? `Checked in — ${row.amount}` : 'Checked in',
+          subtitle: row.detail ?? null,
+          actorName: actorName(row.logged_by),
+        };
+      }
+      if (row.type === 'sleep') {
+        return {
+          id: `intake-${row.id}`,
+          rawId: row.id,
+          kind: 'sleep',
+          timestamp: row.timestamp,
+          title: row.end_time
+            ? `Sleep — ${formatDuration(row.timestamp, new Date(row.end_time))}`
+            : 'Sleep — in progress',
           subtitle: row.detail ?? null,
           actorName: actorName(row.logged_by),
         };

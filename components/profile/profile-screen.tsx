@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
+import { useMyInvites } from '@/hooks/use-my-invites';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
 import { supabase } from '@/lib/supabase';
@@ -34,6 +35,7 @@ export function ProfileScreen() {
   const border = useThemeColor({}, 'border');
 
   const { user } = usePatientContext();
+  const { invites } = useMyInvites(user.id);
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
@@ -46,6 +48,28 @@ export function ProfileScreen() {
         <Text style={[styles.name, { color: text }]}>{user.name}</Text>
         <Text style={[styles.email, { color: muted }]}>{user.email}</Text>
       </View>
+
+      {invites.length > 0 && (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: muted }]}>Invites</Text>
+          <Pressable
+            onPress={() => router.push('/invites')}
+            style={({ pressed }) => [
+              styles.card,
+              styles.row,
+              { backgroundColor: surface, borderColor: border },
+              pressed && styles.dim,
+            ]}>
+            <View style={styles.rowLeft}>
+              <IconSymbol name="person.badge.plus" size={20} color={accent} />
+              <Text style={[styles.rowLabel, { color: text }]}>
+                Pending Invites ({invites.length})
+              </Text>
+            </View>
+            <IconSymbol name="chevron.right" size={18} color={muted} />
+          </Pressable>
+        </View>
+      )}
 
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: muted }]}>Settings</Text>
