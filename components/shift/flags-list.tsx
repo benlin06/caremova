@@ -5,7 +5,13 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { IssueFlag, Severity } from '@/hooks/use-shift-screen';
+import { formatRelativeShort } from '@/lib/format-time';
 import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
+
+// Flags older than this no longer surface in this at-a-glance home view —
+// they're still fully visible/searchable in the full Activity Log, which
+// reads issue_flag independently via useActivityLog.
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 type FlagsListProps = {
   flags: IssueFlag[];
@@ -35,6 +41,7 @@ function FlagRow({ flag }: { flag: IssueFlag }) {
           numberOfLines={expanded ? undefined : 1}>
           {flag.description}
         </Text>
+        <Text style={[styles.age, { color: muted }]}>{formatRelativeShort(flag.created_at)}</Text>
       </View>
       {expanded && (
         <View style={styles.detail}>
@@ -55,10 +62,13 @@ export function FlagsList({ flags }: FlagsListProps) {
   const muted = useThemeColor({}, 'muted');
   const accent = useThemeColor({}, 'accent');
 
-  if (flags.length === 0) return null;
+  const recentFlags = flags.filter(
+    (flag) => Date.now() - new Date(flag.created_at).getTime() < MAX_AGE_MS
+  );
+  if (recentFlags.length === 0) return null;
 
-  const visibleFlags = expanded ? flags : flags.slice(0, COLLAPSED_COUNT);
-  const hiddenCount = flags.length - visibleFlags.length;
+  const visibleFlags = expanded ? recentFlags : recentFlags.slice(0, COLLAPSED_COUNT);
+  const hiddenCount = recentFlags.length - visibleFlags.length;
 
   return (
     <View style={styles.list}>
@@ -67,10 +77,10 @@ export function FlagsList({ flags }: FlagsListProps) {
       ))}
       {hiddenCount > 0 && (
         <Pressable onPress={() => setExpanded(true)} hitSlop={8} style={styles.seeAll}>
-          <Text style={[styles.seeAllText, { color: accent }]}>See all ({flags.length})</Text>
+          <Text style={[styles.seeAllText, { color: accent }]}>See all ({recentFlags.length})</Text>
         </Pressable>
       )}
-      {expanded && flags.length > COLLAPSED_COUNT && (
+      {expanded && recentFlags.length > COLLAPSED_COUNT && (
         <Pressable onPress={() => setExpanded(false)} hitSlop={8} style={styles.seeAll}>
           <Text style={[styles.seeAllText, { color: muted }]}>Show fewer</Text>
         </Pressable>
@@ -111,6 +121,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
     flexShrink: 1,
+  },
+  age: {
+    fontSize: 12,
+    flexShrink: 0,
   },
   detail: {
     marginTop: 8,

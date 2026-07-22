@@ -76,21 +76,46 @@ const INTAKE_AMOUNT_LABEL: Record<string, string> = {
   none: 'none',
 };
 
-function buildShiftSummary(activity: ShiftActivity): string {
+// Shown on the live "This shift so far" card so a very long shift doesn't
+// grow the card unbounded (see FlagsList's COLLAPSED_COUNT and the Activity
+// Log's LOG_PAGE_SIZE for the same idea applied elsewhere). Deliberately NOT
+// applied to the handoff-note draft (see buildShiftSummary's `cap` param) —
+// the outgoing handoff note must keep full fidelity for the next caretaker.
+const SHIFT_SUMMARY_DISPLAY_CAP = 8;
+
+// items is stored oldest-first, so the most recent `cap` entries are the
+// last `cap` elements.
+function capRecent<T>(items: T[], cap: number | undefined): { items: T[]; omitted: number } {
+  if (!cap || items.length <= cap) return { items, omitted: 0 };
+  return { items: items.slice(-cap), omitted: items.length - cap };
+}
+
+function omittedNote(omitted: number): string {
+  return omitted > 0 ? `${omitted} earlier not shown; ` : '';
+}
+
+// `cap`, when set, truncates medications/intake/sleep to the most recent N
+// entries each (with a note) for on-screen display. Left unset, this builds
+// the full, untruncated text used for the actual handoff note.
+function buildShiftSummary(activity: ShiftActivity, { cap }: { cap?: number } = {}): string {
   const lines: string[] = [];
-  if (activity.medications.length > 0) {
+  const medications = capRecent(activity.medications, cap);
+  if (medications.items.length > 0) {
     lines.push(
       'Meds: ' +
-        activity.medications
+        omittedNote(medications.omitted) +
+        medications.items
           .map((m) => `${m.name} ${m.status} (${formatClock(m.at)})`)
           .join('; ') +
         '.'
     );
   }
-  if (activity.intake.length > 0) {
+  const intake = capRecent(activity.intake, cap);
+  if (intake.items.length > 0) {
     lines.push(
       'Intake: ' +
-        activity.intake
+        omittedNote(intake.omitted) +
+        intake.items
           .map((i) => {
             const amount = i.amount ? INTAKE_AMOUNT_LABEL[i.amount] ?? i.amount : null;
             return `${i.type}${amount ? ` — ${amount}` : ''} (${formatClock(i.at)})`;
@@ -103,10 +128,12 @@ function buildShiftSummary(activity: ShiftActivity): string {
     const last = activity.checkIns[activity.checkIns.length - 1];
     lines.push(`Checked in as ${last.status} at ${formatClock(last.at)}.`);
   }
-  if (activity.sleep.length > 0) {
+  const sleep = capRecent(activity.sleep, cap);
+  if (sleep.items.length > 0) {
     lines.push(
       'Sleep: ' +
-        activity.sleep
+        omittedNote(sleep.omitted) +
+        sleep.items
           .map((s) => `${formatClock(s.startedAt)}–${s.endedAt ? formatClock(s.endedAt) : 'ongoing'}`)
           .join('; ') +
         '.'
@@ -442,7 +469,8 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     activeShift,
     activeSleep,
     isMyShift: !!activeShift && !!userId && activeShift.caretaker_id === userId,
-    shiftSummary: activeShift ? buildShiftSummary(shiftActivity) : null,
+    shiftSummary: activeShift ? buildShiftSummary(shiftActivity, { cap: SHIFT_SUMMARY_DISPLAY_CAP }) : null,
+    refreshAll,
     refreshShiftActivity,
     startShift,
     endShift,

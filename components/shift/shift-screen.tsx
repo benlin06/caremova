@@ -1,4 +1,6 @@
+import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,6 +34,7 @@ export function ShiftScreen() {
     activeSleep,
     isMyShift,
     shiftSummary,
+    refreshAll,
     refreshShiftActivity,
     startShift,
     endShift,
@@ -48,6 +51,16 @@ export function ShiftScreen() {
   // sheet updates the card immediately.
   const medications = useTodaysMedications(patient.id);
   const { message, action, showToast } = useToast();
+
+  // The Shift tab stays mounted when navigating away (same as
+  // todays-medications-card.tsx / patient-profile-screen.tsx), so without
+  // this, deleting/undoing an entry on the Patient tab's Activity Log would
+  // leave "This shift so far" and "Last Status" stale until a full reload.
+  useFocusEffect(
+    useCallback(() => {
+      refreshAll();
+    }, [refreshAll])
+  );
 
   const logMedication = async (
     medicationId: string,

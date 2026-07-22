@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import type { ActivityLogEntry } from '@/hooks/use-activity-log';
 import { useThemeColor } from '@/hooks/use-theme-color';
@@ -31,6 +30,7 @@ export function LogEntryDetailSheet({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -45,6 +45,7 @@ export function LogEntryDetailSheet({
       setErrorMessage(null);
       setSaving(false);
       setConfirmVisible(false);
+      setDeleting(false);
     }
   }, [visible, entry]);
 
@@ -66,9 +67,43 @@ export function LogEntryDetailSheet({
     onClose();
   };
 
+  // The delete confirmation renders inline within this same BottomSheet
+  // rather than as a second stacked <Modal> (as a separate ConfirmDialog
+  // would be) — two native Modals opening/closing together is a known
+  // source of the touch responder chain getting stuck on-device, so this
+  // flow must only ever have one Modal mounted at a time.
   return (
-    <>
-      <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose}>
+      {confirmVisible ? (
+        <View style={styles.content}>
+          <Text style={[styles.title, { color: text }]}>Delete this log entry?</Text>
+          <Text style={[styles.subtitle, { color: muted }]}>
+            You&apos;ll have a few seconds to undo after confirming.
+          </Text>
+          <View style={[styles.section, { borderTopColor: border }]}>
+            <Pressable
+              onPress={() => {
+                setDeleting(true);
+                onClose();
+                onDelete(detailEntry);
+              }}
+              disabled={deleting}
+              style={({ pressed }) => [
+                styles.deleteButton,
+                { backgroundColor: danger, borderColor: danger },
+                (pressed || deleting) && styles.dim,
+              ]}>
+              <Text style={[styles.deleteButtonText, { color: '#fff' }]}>Delete</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setConfirmVisible(false)}
+              disabled={deleting}
+              style={({ pressed }) => [styles.cancelButton, (pressed || deleting) && styles.dim]}>
+              <Text style={[styles.cancelButtonText, { color: accent }]}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
         <View style={styles.content}>
           <Text style={[styles.title, { color: text }]}>{detailEntry.title}</Text>
           {detailEntry.subtitle && (
@@ -110,22 +145,8 @@ export function LogEntryDetailSheet({
             </Pressable>
           </View>
         </View>
-      </BottomSheet>
-
-      <ConfirmDialog
-        visible={confirmVisible}
-        title="Delete this log entry?"
-        message="This can't be undone."
-        confirmLabel="Delete"
-        destructive
-        onCancel={() => setConfirmVisible(false)}
-        onConfirm={() => {
-          setConfirmVisible(false);
-          onClose();
-          onDelete(detailEntry);
-        }}
-      />
-    </>
+      )}
+    </BottomSheet>
   );
 }
 
@@ -187,6 +208,14 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  cancelButton: {
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  cancelButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
   },
   dim: {
     opacity: 0.6,

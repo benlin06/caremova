@@ -24,8 +24,14 @@ export function DateTimeField({ value, onChange, disabled }: DateTimeFieldProps)
   const dateText = `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
   const timeText = `${pad(value.getHours())}:${pad(value.getMinutes())}`;
 
+  // Single-digit month/day/hour/minute (e.g. "1:30" for 1:30, "2026-7-4")
+  // are how people actually type these, even against a "YYYY-MM-DD"/"HH:MM"
+  // placeholder — a strict \d{2} match silently rejected them (onEndEditing
+  // just returned, leaving the field at its stale prior value with no error
+  // shown), which could leave start/end both stuck at the same default and
+  // made "end time must be after start time" fire on genuinely valid input.
   const applyDate = (next: string) => {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(next);
+    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(next.trim());
     if (!match) return;
     const updated = new Date(value);
     updated.setFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
@@ -33,7 +39,7 @@ export function DateTimeField({ value, onChange, disabled }: DateTimeFieldProps)
   };
 
   const applyTime = (next: string) => {
-    const match = /^(\d{2}):(\d{2})$/.exec(next);
+    const match = /^(\d{1,2}):(\d{1,2})$/.exec(next.trim());
     if (!match) return;
     const updated = new Date(value);
     updated.setHours(Number(match[1]), Number(match[2]), 0, 0);

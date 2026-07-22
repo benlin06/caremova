@@ -20,7 +20,7 @@ type LogSleepSheetProps = {
 };
 
 const MODE_OPTIONS: { value: LogMode; label: string }[] = [
-  { value: 'inProgress', label: 'Still sleeping' },
+  { value: 'inProgress', label: 'Sleeping now' },
   { value: 'completed', label: 'Already ended' },
 ];
 

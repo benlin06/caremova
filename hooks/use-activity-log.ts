@@ -63,6 +63,11 @@ export function useActivityLog(patientId: string | null) {
   // Refetches happen on every tab focus; only the first fetch should blank
   // the list behind a spinner.
   const hasLoaded = useRef(false);
+  // Entries optimistically hidden but still inside their undo grace period —
+  // the row is still in the DB until the grace timer fires, so a refetch
+  // (e.g. from the focus-triggered refetch racing the grace period) must
+  // not resurrect them just because the backing row hasn't been deleted yet.
+  const pendingDeleteIds = useRef<Set<string>>(new Set());
 
   const refetch = useCallback(async () => {
     if (!patientId) {
@@ -172,9 +177,9 @@ export function useActivityLog(patientId: string | null) {
       flagStatus: row.status,
     }));
 
-    const merged = [...medicationEntries, ...intakeEntries, ...flagEntries].sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    );
+    const merged = [...medicationEntries, ...intakeEntries, ...flagEntries]
+      .filter((e) => !pendingDeleteIds.current.has(e.id))
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
     setEntries(merged);
     hasLoaded.current = true;
@@ -190,11 +195,13 @@ export function useActivityLog(patientId: string | null) {
   // its backing table. This is a client-side grace period, not a soft
   // delete — there's no server-side undo once the timer fires.
   const deleteEntry = useCallback((entry: ActivityLogEntry) => {
+    pendingDeleteIds.current.add(entry.id);
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
 
     let undone = false;
     const timer = setTimeout(async () => {
       if (undone) return;
+      pendingDeleteIds.current.delete(entry.id);
       const { table } = TABLE_BY_KIND[entry.kind];
       await supabase.from(table).delete().eq('id', entry.rawId);
     }, UNDO_GRACE_PERIOD_MS);
@@ -202,6 +209,7 @@ export function useActivityLog(patientId: string | null) {
     const undo = () => {
       if (undone) return;
       undone = true;
+      pendingDeleteIds.current.delete(entry.id);
       clearTimeout(timer);
       setEntries((prev) => {
         if (prev.some((e) => e.id === entry.id)) return prev;

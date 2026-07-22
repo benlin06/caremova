@@ -25,9 +25,14 @@ export function ActionTile({ icon, label, onPress, wide }: ActionTileProps) {
         { backgroundColor: surface, borderColor: border },
         pressed && styles.pressed,
       ]}>
-      {/* Icon + label are centered as one group so the pair reads as
-          centered, rather than centering each element on its own terms. */}
-      <View style={wide ? styles.groupRow : styles.groupColumn}>
+      {/* The icon+label pair, as a DOM box, is exactly centered in the tile
+          (verified via getBoundingClientRect) — but the visible ink of the
+          icon glyph and text baseline sits a few px below that box's
+          geometric center on every icon tested, so the pair still reads as
+          low. Nudging the box itself up (rather than repositioning the icon
+          within the pair) corrects the visual center while leaving the
+          icon-to-label relationship untouched. */}
+      <View style={[wide ? styles.groupRow : styles.groupColumn, styles.groupNudge]}>
         <View style={styles.iconWrap}>
           <IconSymbol name={icon} size={28} color={accent} />
         </View>
@@ -70,6 +75,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  groupNudge: {
+    marginTop: -5,
   },
   // A fixed-size slot that centers the icon on its own terms, independent
   // of the label's line-height/padding beside it.
