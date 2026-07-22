@@ -10,6 +10,7 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 
 type PatientContextValue = {
   user: AppUser;
+  updateUserName: (name: string) => Promise<{ error: string | null }>;
   patient: Patient;
   updatePatient: (fields: PatientEditableFields) => Promise<{ error: string | null }>;
   // Every active patient this user belongs to, and the mutation to change
@@ -38,7 +39,7 @@ export function usePatientContext() {
 
 export function PatientProvider({ children }: PropsWithChildren) {
   const background = useThemeColor({}, 'background');
-  const { user, loading: userLoading } = useAppUser();
+  const { user, loading: userLoading, updateName: updateUserName } = useAppUser();
   const {
     patient,
     patients,
@@ -94,7 +95,15 @@ export function PatientProvider({ children }: PropsWithChildren) {
 
   return (
     <PatientContext.Provider
-      value={{ user, patient, updatePatient, patients, switchPatient, refetchPatients: refetchPatient }}>
+      value={{
+        user,
+        updateUserName,
+        patient,
+        updatePatient,
+        patients,
+        switchPatient,
+        refetchPatients: refetchPatient,
+      }}>
       {children}
     </PatientContext.Provider>
   );

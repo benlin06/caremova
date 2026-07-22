@@ -36,6 +36,16 @@ export type ActiveShift = {
   started_at: string;
 };
 
+// The most recently ended shift for this patient — surfaced so a
+// primary_caretaker can correct a mistaken end time or reopen it (Part A #7).
+export type EndedShift = {
+  id: string;
+  caretaker_id: string;
+  caretaker_name: string;
+  started_at: string;
+  ended_at: string;
+};
+
 // A sleep/nap session logged to intake_log (type = 'sleep'; see
 // supabase/migrations/20260720010000_sleep_intake_log.sql). endedAt is null
 // while the session is in progress, mirroring ActiveShift.started_at/
@@ -152,6 +162,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
   const [openFlags, setOpenFlags] = useState<IssueFlag[]>([]);
   const [lastStatus, setLastStatus] = useState<LastStatus | null>(null);
   const [activeShift, setActiveShift] = useState<ActiveShift | null>(null);
+  const [lastEndedShift, setLastEndedShift] = useState<EndedShift | null>(null);
   const [activeSleep, setActiveSleep] = useState<SleepSession | null>(null);
   const [shiftActivity, setShiftActivity] = useState<ShiftActivity>(EMPTY_SHIFT_ACTIVITY);
 
@@ -237,6 +248,30 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     }
   }, [patientId]);
 
+  const refreshLastEndedShift = useCallback(async () => {
+    if (!patientId) return;
+    const { data } = await supabase
+      .from('shift')
+      .select('id, caretaker_id, started_at, ended_at, caretaker:caretaker_id(name)')
+      .eq('patient_id', patientId)
+      .not('ended_at', 'is', null)
+      .order('ended_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (data) {
+      const caretaker = Array.isArray(data.caretaker) ? data.caretaker[0] : data.caretaker;
+      setLastEndedShift({
+        id: data.id,
+        caretaker_id: data.caretaker_id,
+        caretaker_name: caretaker?.name ?? 'Unknown',
+        started_at: data.started_at,
+        ended_at: data.ended_at,
+      });
+    } else {
+      setLastEndedShift(null);
+    }
+  }, [patientId]);
+
   // Not scoped to the active shift the way refreshShiftActivity is — a nap
   // can start on one caretaker's shift and end on the next one's, so "is
   // there a sleep session in progress" is tracked independently of who's
@@ -318,8 +353,16 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         refreshLastStatus(),
         refreshActiveShift(),
         refreshActiveSleep(),
+        refreshLastEndedShift(),
       ]),
-    [refreshHandoffNote, refreshFlags, refreshLastStatus, refreshActiveShift, refreshActiveSleep]
+    [
+      refreshHandoffNote,
+      refreshFlags,
+      refreshLastStatus,
+      refreshActiveShift,
+      refreshActiveSleep,
+      refreshLastEndedShift,
+    ]
   );
 
   useEffect(() => {
@@ -438,6 +481,39 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     [patientId, userId, refreshFlags, refreshShiftActivity]
   );
 
+  // Reopens the last ended shift (clears ended_at) — e.g. it was ended by
+  // mistake. RLS (shift_update_primary) already restricts this to
+  // primary_caretaker. Only meaningful when nothing else is currently
+  // active: the app's model assumes at most one active shift per patient, so
+  // the caller must check !activeShift before offering this (see
+  // shift-screen.tsx).
+  const reopenLastShift = useCallback(async () => {
+    if (!lastEndedShift) return { error: 'No ended shift to reopen' };
+    const { error } = await supabase
+      .from('shift')
+      .update({ ended_at: null })
+      .eq('id', lastEndedShift.id);
+    if (error) return { error: error.message };
+    await Promise.all([refreshActiveShift(), refreshLastEndedShift()]);
+    return { error: null };
+  }, [lastEndedShift, refreshActiveShift, refreshLastEndedShift]);
+
+  // Corrects the end time of the last ended shift without reopening it —
+  // for when the shift was ended correctly but at the wrong time.
+  const correctShiftEndTime = useCallback(
+    async (newEndIso: string) => {
+      if (!lastEndedShift) return { error: 'No ended shift to correct' };
+      const { error } = await supabase
+        .from('shift')
+        .update({ ended_at: newEndIso })
+        .eq('id', lastEndedShift.id);
+      if (error) return { error: error.message };
+      await refreshLastEndedShift();
+      return { error: null };
+    },
+    [lastEndedShift, refreshLastEndedShift]
+  );
+
   const endShift = useCallback(
     async (summary: string) => {
       if (!patientId || !userId || !activeShift) return { error: 'No active shift' };
@@ -455,10 +531,10 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         .eq('id', activeShift.id);
       if (shiftError) return { error: shiftError.message };
 
-      await Promise.all([refreshActiveShift(), refreshHandoffNote()]);
+      await Promise.all([refreshActiveShift(), refreshHandoffNote(), refreshLastEndedShift()]);
       return { error: null };
     },
-    [patientId, userId, activeShift, refreshActiveShift, refreshHandoffNote]
+    [patientId, userId, activeShift, refreshActiveShift, refreshHandoffNote, refreshLastEndedShift]
   );
 
   return {
@@ -468,6 +544,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     lastStatus,
     activeShift,
     activeSleep,
+    lastEndedShift,
     isMyShift: !!activeShift && !!userId && activeShift.caretaker_id === userId,
     shiftSummary: activeShift ? buildShiftSummary(shiftActivity, { cap: SHIFT_SUMMARY_DISPLAY_CAP }) : null,
     refreshAll,
@@ -481,5 +558,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     startSleep,
     endSleep,
     logCompletedSleep,
+    reopenLastShift,
+    correctShiftEndTime,
   };
 }

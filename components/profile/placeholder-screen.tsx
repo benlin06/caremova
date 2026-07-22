@@ -6,11 +6,12 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 
 type PlaceholderScreenProps = {
   title: string;
+  message?: string;
 };
 
 // Entry point for a settings section we haven't built yet — keeps the nav
 // target real so ProfileScreen's rows have somewhere to go.
-export function PlaceholderScreen({ title }: PlaceholderScreenProps) {
+export function PlaceholderScreen({ title, message }: PlaceholderScreenProps) {
   const insets = useSafeAreaInsets();
   const background = useThemeColor({}, 'background');
   const muted = useThemeColor({}, 'muted');
@@ -19,7 +20,7 @@ export function PlaceholderScreen({ title }: PlaceholderScreenProps) {
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title={title} />
       <View style={styles.body}>
-        <Text style={[styles.message, { color: muted }]}>{title} settings are coming soon.</Text>
+        <Text style={[styles.message, { color: muted }]}>{message ?? `${title} settings are coming soon.`}</Text>
       </View>
     </View>
   );

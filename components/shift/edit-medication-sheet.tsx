@@ -10,11 +10,20 @@ import type { MedicationFrequency } from '@/lib/medication-schedule';
 type EditMedicationSheetProps = {
   visible: boolean;
   medication: Medication | null;
+  canDelete: boolean;
   onClose: () => void;
   onSave: (id: string, fields: MedicationFields) => Promise<{ error: string | null }>;
+  onDelete: (id: string) => Promise<{ error: string | null }>;
 };
 
-export function EditMedicationSheet({ visible, medication, onClose, onSave }: EditMedicationSheetProps) {
+export function EditMedicationSheet({
+  visible,
+  medication,
+  canDelete,
+  onClose,
+  onSave,
+  onDelete,
+}: EditMedicationSheetProps) {
   const [name, setName] = useState('');
   const [dosage, setDosage] = useState('');
   const [schedule, setSchedule] = useState('');
@@ -22,6 +31,13 @@ export function EditMedicationSheet({ visible, medication, onClose, onSave }: Ed
   const [days, setDays] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // The delete confirmation renders inline within this same BottomSheet
+  // (toggled by confirmingDelete) rather than as a second stacked <Modal> —
+  // see log-entry-detail-sheet.tsx's identical pattern and the reason
+  // documented there: two native Modals opening/closing together is a known
+  // source of the touch responder chain getting stuck on-device.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -38,10 +54,59 @@ export function EditMedicationSheet({ visible, medication, onClose, onSave }: Ed
       setFrequency(medication.frequency);
       setDays(medication.days);
       setErrorMessage(null);
+      setConfirmingDelete(false);
+      setDeleting(false);
     }
   }, [visible, medication]);
 
   if (!medication) return null;
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    setErrorMessage(null);
+    const { error } = await onDelete(medication.id);
+    setDeleting(false);
+    if (error) {
+      setErrorMessage(error);
+      return;
+    }
+    onClose();
+  };
+
+  if (confirmingDelete) {
+    return (
+      <BottomSheet visible={visible} onClose={onClose}>
+        <View style={styles.content}>
+          <Text style={[styles.title, { color: text }]}>Delete {medication.name}?</Text>
+          <Text style={[styles.deleteWarning, { color: muted }]}>
+            This removes it from the medication list and today&apos;s logging, but its past log
+            entries stay in the Activity Log.
+          </Text>
+          {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
+          <Pressable
+            onPress={handleDelete}
+            disabled={deleting}
+            style={({ pressed }) => [
+              styles.deleteConfirmButton,
+              { backgroundColor: danger },
+              (pressed || deleting) && styles.dim,
+            ]}>
+            {deleting ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.deleteConfirmButtonText}>Delete Medication</Text>
+            )}
+          </Pressable>
+          <Pressable
+            onPress={() => setConfirmingDelete(false)}
+            disabled={deleting}
+            style={({ pressed }) => [styles.cancelButton, (pressed || deleting) && styles.dim]}>
+            <Text style={[styles.cancelButtonText, { color: accent }]}>Cancel</Text>
+          </Pressable>
+        </View>
+      </BottomSheet>
+    );
+  }
 
   const handleSave = async () => {
     const trimmedName = name.trim();
@@ -119,6 +184,15 @@ export function EditMedicationSheet({ visible, medication, onClose, onSave }: Ed
           ]}>
           {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Save Changes</Text>}
         </Pressable>
+
+        {canDelete && (
+          <Pressable
+            onPress={() => setConfirmingDelete(true)}
+            disabled={submitting}
+            style={({ pressed }) => [styles.deleteLink, pressed && styles.dim]}>
+            <Text style={[styles.deleteLinkText, { color: danger }]}>Delete Medication</Text>
+          </Pressable>
+        )}
       </View>
     </BottomSheet>
   );
@@ -155,5 +229,36 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '700',
+  },
+  deleteLink: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  deleteLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  deleteWarning: {
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  deleteConfirmButton: {
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  deleteConfirmButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  cancelButton: {
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  cancelButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

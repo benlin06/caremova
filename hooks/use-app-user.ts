@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
@@ -40,5 +40,24 @@ export function useAppUser() {
     };
   }, [session]);
 
-  return { user, loading };
+  // Backs the Account settings screen's display-name edit (Part A #8).
+  // user_update_self already allows this (auth_id = auth.uid()) — no RLS or
+  // migration changes needed.
+  const updateName = useCallback(
+    async (name: string) => {
+      if (!user) return { error: 'Not ready yet' };
+      const { data, error } = await supabase
+        .from('user')
+        .update({ name })
+        .eq('id', user.id)
+        .select('id, name, email')
+        .single();
+      if (error) return { error: error.message };
+      setUser(data);
+      return { error: null };
+    },
+    [user]
+  );
+
+  return { user, loading, updateName };
 }

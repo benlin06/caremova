@@ -5,8 +5,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CreatePatientSheet } from '@/components/patient/create-patient-sheet';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import type { Patient } from '@/hooks/use-patient';
+import { useMyActiveShift } from '@/hooks/use-my-active-shift';
 import { useMyInvites } from '@/hooks/use-my-invites';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
@@ -40,7 +42,9 @@ export function ProfileScreen() {
 
   const { user, patient, patients, switchPatient, refetchPatients } = usePatientContext();
   const { invites, refetch: refetchInvites } = useMyInvites(user.id);
+  const { hasActiveShift } = useMyActiveShift(patient.id, user.id);
   const [createPatientVisible, setCreatePatientVisible] = useState(false);
+  const [switchTarget, setSwitchTarget] = useState<{ patientId: string; name: string } | null>(null);
 
   // The tab bar keeps every screen mounted (see the identical note in
   // patient-profile-screen.tsx), so without this, a fresh invite arriving
@@ -89,11 +93,9 @@ export function ProfileScreen() {
         </View>
       )}
 
-      {/* Almost everyone belongs to exactly one care team (see
-          hooks/use-patient.ts's useMyPatients), so the switcher rows below
-          only show once there's actually a choice — but "+ Add" must always
-          be reachable, since it's the only entry point to create a second
-          patient after onboarding. */}
+      {/* Shown even for a single patient (Part A #3) — this is also the only
+          way to reach that one patient's profile via the checked-row tap
+          (Part A #5), not just the entry point for adding a second one. */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: muted }]}>Patients</Text>
@@ -101,14 +103,29 @@ export function ProfileScreen() {
             <Text style={[styles.addLink, { color: accent }]}>+ Add</Text>
           </Pressable>
         </View>
-        {patients.length > 1 && (
+        {patients.length > 0 && (
           <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
             {patients.map((entry, i) => {
               const active = entry.patientId === patient.id;
               return (
                 <Pressable
                   key={entry.patientId}
-                  onPress={() => switchPatient(entry.patientId)}
+                  onPress={() => {
+                    // Already-active row: nothing to switch to, so this
+                    // navigates to that patient's profile instead of no-op
+                    // (Part A #5).
+                    if (active) {
+                      router.push('/patient');
+                      return;
+                    }
+                    // Switching out from under a running shift wouldn't end
+                    // it — warn first rather than switch silently (Part A #4).
+                    if (hasActiveShift) {
+                      setSwitchTarget({ patientId: entry.patientId, name: entry.patient.name });
+                      return;
+                    }
+                    switchPatient(entry.patientId);
+                  }}
                   style={({ pressed }) => [
                     styles.row,
                     i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
@@ -170,6 +187,24 @@ export function ProfileScreen() {
           setCreatePatientVisible(false);
           await refetchPatients();
           switchPatient(newPatient.id);
+        }}
+      />
+      <ConfirmDialog
+        visible={!!switchTarget}
+        title="Switch patients?"
+        message={
+          switchTarget
+            ? `You have an active shift for ${patient.name}. Switching patients won't end it automatically — end shift first?`
+            : ''
+        }
+        confirmLabel="Switch Anyway"
+        cancelLabel="Keep Shift Active"
+        destructive
+        onCancel={() => setSwitchTarget(null)}
+        onConfirm={() => {
+          if (!switchTarget) return;
+          switchPatient(switchTarget.patientId);
+          setSwitchTarget(null);
         }}
       />
     </View>

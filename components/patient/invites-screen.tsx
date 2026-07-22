@@ -17,7 +17,7 @@ export function InvitesScreen() {
   const insets = useSafeAreaInsets();
   const background = useThemeColor({}, 'background');
   const muted = useThemeColor({}, 'muted');
-  const { user } = usePatientContext();
+  const { user, refetchPatients } = usePatientContext();
   const { invites, loading, refetch, accept, decline } = useMyInvites(user.id);
 
   // Mirrors the fix on the Profile tab's own useMyInvites instance: without
@@ -29,6 +29,20 @@ export function InvitesScreen() {
     }, [refetch])
   );
 
+  // Accepting here joins a new care team, so useMyPatients' list (read from
+  // PatientProvider) needs the same refetch-after-mutation treatment
+  // lib/patient-context.tsx already gives the pre-tabs InviteAcceptGate —
+  // otherwise the newly-joined patient wouldn't show up anywhere until
+  // logout/login.
+  const handleAccept = useCallback(
+    async (id: string) => {
+      const result = await accept(id);
+      if (!result.error) await refetchPatients();
+      return result;
+    },
+    [accept, refetchPatients]
+  );
+
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Invites" />
@@ -38,7 +52,7 @@ export function InvitesScreen() {
         ) : invites.length === 0 ? (
           <Text style={[styles.empty, { color: muted }]}>No pending invites.</Text>
         ) : (
-          <InviteAcceptList invites={invites} onAccept={accept} onDecline={decline} />
+          <InviteAcceptList invites={invites} onAccept={handleAccept} onDecline={decline} />
         )}
       </ScrollView>
     </View>

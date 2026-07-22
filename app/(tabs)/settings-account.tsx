@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from '@/components/profile/placeholder-screen';
+import { AccountScreen } from '@/components/profile/account-screen';
 
 export default function SettingsAccountRoute() {
-  return <PlaceholderScreen title="Account" />;
+  return <AccountScreen />;
 }

@@ -3,15 +3,24 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { DateTimeField } from '@/components/ui/date-time-field';
+import { PillSelect } from '@/components/ui/pill-select';
 import type { ActivityLogEntry } from '@/hooks/use-activity-log';
+import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { formatAbsolute } from '@/lib/format-time';
+
+const STATUS_OPTIONS: { value: MedicationLogStatus; label: string }[] = [
+  { value: 'given', label: 'Given' },
+  { value: 'missed', label: 'Missed' },
+  { value: 'refused', label: 'Refused' },
+];
 
 type LogEntryDetailSheetProps = {
   visible: boolean;
   entry: ActivityLogEntry | null;
   onClose: () => void;
   onSaveTimestamp: (entry: ActivityLogEntry, newIso: string) => Promise<{ error: string | null }>;
+  onSaveStatus: (entry: ActivityLogEntry, status: MedicationLogStatus) => Promise<{ error: string | null }>;
   onDelete: (entry: ActivityLogEntry) => void;
 };
 
@@ -20,6 +29,7 @@ export function LogEntryDetailSheet({
   entry,
   onClose,
   onSaveTimestamp,
+  onSaveStatus,
   onDelete,
 }: LogEntryDetailSheetProps) {
   // Retains the last non-null entry so content stays rendered while the
@@ -31,6 +41,9 @@ export function LogEntryDetailSheet({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [editedStatus, setEditedStatus] = useState<MedicationLogStatus | null>(null);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusErrorMessage, setStatusErrorMessage] = useState<string | null>(null);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -46,6 +59,9 @@ export function LogEntryDetailSheet({
       setSaving(false);
       setConfirmVisible(false);
       setDeleting(false);
+      setEditedStatus(entry.medicationStatus ?? null);
+      setSavingStatus(false);
+      setStatusErrorMessage(null);
     }
   }, [visible, entry]);
 
@@ -54,6 +70,7 @@ export function LogEntryDetailSheet({
 
   const timestampEditable = detailEntry.kind !== 'flag';
   const dirty = editedDate.toISOString() !== new Date(detailEntry.timestamp).toISOString();
+  const statusDirty = editedStatus !== null && editedStatus !== detailEntry.medicationStatus;
 
   const handleSave = async () => {
     setSaving(true);
@@ -62,6 +79,19 @@ export function LogEntryDetailSheet({
     setSaving(false);
     if (error) {
       setErrorMessage(error);
+      return;
+    }
+    onClose();
+  };
+
+  const handleSaveStatus = async () => {
+    if (!editedStatus) return;
+    setSavingStatus(true);
+    setStatusErrorMessage(null);
+    const { error } = await onSaveStatus(detailEntry, editedStatus);
+    setSavingStatus(false);
+    if (error) {
+      setStatusErrorMessage(error);
       return;
     }
     onClose();
@@ -112,6 +142,28 @@ export function LogEntryDetailSheet({
           <Text style={[styles.meta, { color: muted }]}>
             {detailEntry.actorName} · {formatAbsolute(detailEntry.timestamp)}
           </Text>
+
+          {detailEntry.kind === 'medication' && (
+            <View style={[styles.section, { borderTopColor: border }]}>
+              <Text style={[styles.label, { color: muted }]}>Correct Status</Text>
+              <PillSelect options={STATUS_OPTIONS} value={editedStatus} onChange={setEditedStatus} disabled={savingStatus} />
+              {statusErrorMessage && <Text style={[styles.error, { color: danger }]}>{statusErrorMessage}</Text>}
+              <Pressable
+                onPress={handleSaveStatus}
+                disabled={savingStatus || !statusDirty}
+                style={({ pressed }) => [
+                  styles.saveButton,
+                  { backgroundColor: accent },
+                  (pressed || savingStatus || !statusDirty) && styles.dim,
+                ]}>
+                {savingStatus ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.saveButtonText}>Save</Text>
+                )}
+              </Pressable>
+            </View>
+          )}
 
           {timestampEditable && (
             <View style={[styles.section, { borderTopColor: border }]}>

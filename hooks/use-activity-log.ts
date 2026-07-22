@@ -17,6 +17,10 @@ export type ActivityLogEntry = {
   actorName: string;
   severity?: Severity;
   flagStatus?: 'open' | 'resolved';
+  // Only set for kind === 'medication' — lets the detail sheet offer a
+  // status correction (given/missed/refused) independent of the
+  // already-editable timestamp.
+  medicationStatus?: MedicationLogStatus;
 };
 
 // Which table/column backs each entry kind, for delete + timestamp-edit
@@ -113,6 +117,7 @@ export function useActivityLog(patientId: string | null) {
         title: `${medication?.name ?? 'Medication'} — ${MEDICATION_STATUS_LABEL[row.status as MedicationLogStatus]}`,
         subtitle: [medication?.dosage, row.notes].filter(Boolean).join(' · ') || null,
         actorName: actorName(row.administered_by),
+        medicationStatus: row.status as MedicationLogStatus,
       };
     });
 
@@ -238,5 +243,20 @@ export function useActivityLog(patientId: string | null) {
     return { error: null };
   }, []);
 
-  return { entries, loading, error, refetch, deleteEntry, updateEntryTimestamp };
+  // Corrects a logged medication's status (given/missed/refused) after the
+  // fact — distinct from updateEntryTimestamp above, which only ever touched
+  // the time. RLS (medication_log_update_carers) already limits this to
+  // primary_caretaker/caretaker, same as the timestamp edit.
+  const updateEntryStatus = useCallback(
+    async (entry: ActivityLogEntry, status: MedicationLogStatus) => {
+      if (entry.kind !== 'medication') return { error: "This entry's status cannot be edited" };
+      const { error } = await supabase.from('medication_log').update({ status }).eq('id', entry.rawId);
+      if (error) return { error: error.message };
+      await refetch();
+      return { error: null };
+    },
+    [refetch]
+  );
+
+  return { entries, loading, error, refetch, deleteEntry, updateEntryTimestamp, updateEntryStatus };
 }

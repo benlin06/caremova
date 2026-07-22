@@ -25,6 +25,15 @@ import { computeAge, formatDob } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
 import { assignableRoles, ROLE_LABEL } from '@/lib/roles';
 
+function initials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('');
+}
+
 function formatAgeSex(dob: string | null, sex: string | null): string | null {
   const parts: string[] = [];
   if (dob) parts.push(String(computeAge(dob)));
@@ -67,10 +76,17 @@ export function PatientProfileScreen() {
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
   const accent = useThemeColor({}, 'accent');
+  const accentSoft = useThemeColor({}, 'accentSoft');
   const danger = useThemeColor({}, 'danger');
 
   const { user, patient, updatePatient, refetchPatients } = usePatientContext();
-  const { medications, loading: medsLoading, addMedication, updateMedication } = useMedications(patient.id);
+  const {
+    medications,
+    loading: medsLoading,
+    addMedication,
+    updateMedication,
+    deleteMedication,
+  } = useMedications(patient.id);
   const {
     members,
     loading: teamLoading,
@@ -88,6 +104,7 @@ export function PatientProfileScreen() {
     refetch: refetchLogs,
     deleteEntry,
     updateEntryTimestamp,
+    updateEntryStatus,
   } = useActivityLog(patient.id);
 
   // Tabs stay mounted when inactive, so without this anything logged from
@@ -237,7 +254,12 @@ export function PatientProfileScreen() {
               <View
                 key={member.id}
                 style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
-                <Text style={[styles.rowTitle, { color: text }]}>{member.name}</Text>
+                <View style={styles.memberIdentity}>
+                  <View style={[styles.memberAvatar, { backgroundColor: accentSoft }]}>
+                    <Text style={[styles.memberAvatarText, { color: accent }]}>{initials(member.name)}</Text>
+                  </View>
+                  <Text style={[styles.rowTitle, { color: text }]}>{member.name}</Text>
+                </View>
                 <Text style={[styles.rowMeta, { color: muted }]}>{ROLE_LABEL[member.role]}</Text>
               </View>
             ))
@@ -312,10 +334,17 @@ export function PatientProfileScreen() {
       <EditMedicationSheet
         visible={!!editingMedication}
         medication={editingMedication}
+        canDelete={myRole === 'primary_caretaker'}
         onClose={() => setEditingMedication(null)}
         onSave={async (id, fields) => {
           const result = await updateMedication(id, fields);
           if (!result.error) showToast(`${fields.name} updated`);
+          return result;
+        }}
+        onDelete={async (id) => {
+          const med = medications.find((m) => m.id === id);
+          const result = await deleteMedication(id);
+          if (!result.error) showToast(med ? `${med.name} deleted` : 'Medication deleted');
           return result;
         }}
       />
@@ -376,6 +405,11 @@ export function PatientProfileScreen() {
         onSaveTimestamp={async (entry, newIso) => {
           const result = await updateEntryTimestamp(entry, newIso);
           if (!result.error) showToast('Timestamp updated');
+          return result;
+        }}
+        onSaveStatus={async (entry, status) => {
+          const result = await updateEntryStatus(entry, status);
+          if (!result.error) showToast('Status updated');
           return result;
         }}
         onDelete={handleDelete}
@@ -482,6 +516,23 @@ const styles = StyleSheet.create({
   },
   rowMeta: {
     fontSize: 13,
+  },
+  memberIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 1,
+  },
+  memberAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   logList: {
     gap: 8,

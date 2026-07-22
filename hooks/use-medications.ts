@@ -105,5 +105,21 @@ export function useMedications(patientId: string | null) {
     [refetch]
   );
 
-  return { medications, loading, refetch, addMedication, updateMedication };
+  // Soft delete via the `active` flag rather than a hard delete — the row
+  // (and its medication_id foreign key) must survive so medication_log
+  // history stays intact; refetch() here already filters on active = true,
+  // which is what drops it from this list and (via useTodaysMedications,
+  // which applies the same filter) from Today's Medications / the Log
+  // Medication sheet's active list.
+  const deleteMedication = useCallback(
+    async (id: string) => {
+      const { error } = await supabase.from('medication').update({ active: false }).eq('id', id);
+      if (error) return { error: error.message };
+      await refetch();
+      return { error: null };
+    },
+    [refetch]
+  );
+
+  return { medications, loading, refetch, addMedication, updateMedication, deleteMedication };
 }
