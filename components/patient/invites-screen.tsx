@@ -1,3 +1,5 @@
+import { useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,7 +18,16 @@ export function InvitesScreen() {
   const background = useThemeColor({}, 'background');
   const muted = useThemeColor({}, 'muted');
   const { user } = usePatientContext();
-  const { invites, loading, accept, decline } = useMyInvites(user.id);
+  const { invites, loading, refetch, accept, decline } = useMyInvites(user.id);
+
+  // Mirrors the fix on the Profile tab's own useMyInvites instance: without
+  // this, an invite that arrived while this screen sat mounted in the
+  // background wouldn't show until a full app reload.
+  useFocusEffect(
+    useCallback(() => {
+      refetch();
+    }, [refetch])
+  );
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>

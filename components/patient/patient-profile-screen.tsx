@@ -9,6 +9,7 @@ import { AddMedicationSheet } from '@/components/shift/add-medication-sheet';
 import { EditMedicationSheet } from '@/components/shift/edit-medication-sheet';
 import { EditPatientSheet } from '@/components/patient/edit-patient-sheet';
 import { InviteSheet } from '@/components/patient/invite-sheet';
+import { TransferPrimarySheet } from '@/components/patient/transfer-primary-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Toast } from '@/components/ui/toast';
@@ -68,10 +69,16 @@ export function PatientProfileScreen() {
   const accent = useThemeColor({}, 'accent');
   const danger = useThemeColor({}, 'danger');
 
-  const { user, patient, updatePatient } = usePatientContext();
+  const { user, patient, updatePatient, refetchPatients } = usePatientContext();
   const { medications, loading: medsLoading, addMedication, updateMedication } = useMedications(patient.id);
-  const { members, loading: teamLoading, refetch: refetchTeam } = useCareTeam(patient.id);
-  const { role: myRole } = useMyRole(patient.id);
+  const {
+    members,
+    loading: teamLoading,
+    refetch: refetchTeam,
+    leaveCareTeam,
+    transferPrimaryCaretaker,
+  } = useCareTeam(patient.id);
+  const { role: myRole, refetch: refetchMyRole } = useMyRole(patient.id);
   const canInvite = myRole === 'primary_caretaker' || myRole === 'family_admin';
   const { invites, sendInvite, cancelInvite } = useInvites(patient.id, canInvite ? user.id : null);
   const {
@@ -101,12 +108,52 @@ export function PatientProfileScreen() {
   const [selectedEntry, setSelectedEntry] = useState<ActivityLogEntry | null>(null);
   const [cancelingInvite, setCancelingInvite] = useState<PendingInvite | null>(null);
   const [logsExpanded, setLogsExpanded] = useState(false);
+  const [leaveConfirmVisible, setLeaveConfirmVisible] = useState(false);
+  const [leavingTeam, setLeavingTeam] = useState(false);
+  const [transferVisible, setTransferVisible] = useState(false);
   const ageSex = formatAgeSex(patient.dob, patient.sex);
   const conditions = parseConditions(patient.primary_conditions);
 
   const handleDelete = (entry: ActivityLogEntry) => {
     const { undo } = deleteEntry(entry);
     showToast(`Deleted "${entry.title}"`, { action: { label: 'Undo', onPress: undo }, durationMs: 5000 });
+  };
+
+  const handleLeavePress = () => {
+    // A primary_caretaker is never actually removable here (the RPC itself
+    // refuses it too — see 20260721000000_leave_care_team.sql) — an
+    // orphaned patient with no primary caretaker isn't a recoverable state,
+    // so this is surfaced as a clear message rather than opening a confirm
+    // dialog that would just fail.
+    if (myRole === 'primary_caretaker') {
+      showToast("As the primary caretaker, you can't leave this care team.");
+      return;
+    }
+    setLeaveConfirmVisible(true);
+  };
+
+  const handleLeaveConfirm = async () => {
+    if (leavingTeam) return;
+    setLeavingTeam(true);
+    const result = await leaveCareTeam(patient.id);
+    setLeavingTeam(false);
+    setLeaveConfirmVisible(false);
+    if (result.error) {
+      showToast(result.error);
+      return;
+    }
+    await refetchPatients();
+  };
+
+  const transferCandidates = members.filter((m) => m.userId !== user.id);
+
+  const handleTransferConfirm = async (membershipId: string) => {
+    const result = await transferPrimaryCaretaker(patient.id, membershipId);
+    if (!result.error) {
+      await Promise.all([refetchTeam(), refetchMyRole()]);
+      showToast('Primary caretaker transferred');
+    }
+    return result;
   };
 
   return (
@@ -196,6 +243,19 @@ export function PatientProfileScreen() {
             ))
           )}
         </SectionCard>
+
+        {myRole && (
+          <View style={styles.teamLinks}>
+            {myRole === 'primary_caretaker' && transferCandidates.length > 0 && (
+              <Pressable onPress={() => setTransferVisible(true)} hitSlop={8}>
+                <Text style={[styles.teamLinkText, { color: accent }]}>Transfer Primary Caretaker</Text>
+              </Pressable>
+            )}
+            <Pressable onPress={handleLeavePress} hitSlop={8}>
+              <Text style={[styles.teamLinkText, { color: danger }]}>Leave Care Team</Text>
+            </Pressable>
+          </View>
+        )}
 
         {canInvite && invites.length > 0 && (
           <SectionCard title="Pending Invites">
@@ -293,6 +353,21 @@ export function PatientProfileScreen() {
           const result = await cancelInvite(invite.id);
           if (!result.error) showToast(`Invite to ${invite.email} canceled`);
         }}
+      />
+      <ConfirmDialog
+        visible={leaveConfirmVisible}
+        title="Leave this care team?"
+        message={`You'll lose access to ${patient.name}'s information. You can be re-invited later.`}
+        confirmLabel="Leave"
+        destructive
+        onCancel={() => setLeaveConfirmVisible(false)}
+        onConfirm={handleLeaveConfirm}
+      />
+      <TransferPrimarySheet
+        visible={transferVisible}
+        candidates={transferCandidates}
+        onClose={() => setTransferVisible(false)}
+        onTransfer={handleTransferConfirm}
       />
       <LogEntryDetailSheet
         visible={!!selectedEntry}
@@ -414,5 +489,14 @@ const styles = StyleSheet.create({
   seeFullHistory: {
     alignSelf: 'center',
     paddingVertical: 10,
+  },
+  teamLinks: {
+    alignItems: 'center',
+    gap: 8,
+    marginTop: -12,
+  },
+  teamLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

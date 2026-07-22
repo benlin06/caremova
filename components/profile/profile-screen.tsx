@@ -1,8 +1,12 @@
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CreatePatientSheet } from '@/components/patient/create-patient-sheet';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
+import type { Patient } from '@/hooks/use-patient';
 import { useMyInvites } from '@/hooks/use-my-invites';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
@@ -34,11 +38,25 @@ export function ProfileScreen() {
   const surface = useThemeColor({}, 'surface');
   const border = useThemeColor({}, 'border');
 
-  const { user } = usePatientContext();
-  const { invites } = useMyInvites(user.id);
+  const { user, patient, patients, switchPatient, refetchPatients } = usePatientContext();
+  const { invites, refetch: refetchInvites } = useMyInvites(user.id);
+  const [createPatientVisible, setCreatePatientVisible] = useState(false);
+
+  // The tab bar keeps every screen mounted (see the identical note in
+  // patient-profile-screen.tsx), so without this, a fresh invite arriving
+  // or an invite accepted/declined from the Invites screen would leave this
+  // screen's own useMyInvites instance stale until a full app reload.
+  useFocusEffect(
+    useCallback(() => {
+      refetchInvites();
+    }, [refetchInvites])
+  );
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+        showsVerticalScrollIndicator={false}>
       <Text style={[styles.title, { color: text }]}>Profile</Text>
 
       <View style={styles.identity}>
@@ -71,6 +89,46 @@ export function ProfileScreen() {
         </View>
       )}
 
+      {/* Almost everyone belongs to exactly one care team (see
+          hooks/use-patient.ts's useMyPatients), so the switcher rows below
+          only show once there's actually a choice — but "+ Add" must always
+          be reachable, since it's the only entry point to create a second
+          patient after onboarding. */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: muted }]}>Patients</Text>
+          <Pressable onPress={() => setCreatePatientVisible(true)} hitSlop={8}>
+            <Text style={[styles.addLink, { color: accent }]}>+ Add</Text>
+          </Pressable>
+        </View>
+        {patients.length > 1 && (
+          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+            {patients.map((entry, i) => {
+              const active = entry.patientId === patient.id;
+              return (
+                <Pressable
+                  key={entry.patientId}
+                  onPress={() => switchPatient(entry.patientId)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                    pressed && styles.dim,
+                  ]}>
+                  <View style={styles.rowLeft}>
+                    <IconSymbol
+                      name={active ? 'checkmark.circle.fill' : 'person.fill'}
+                      size={20}
+                      color={active ? accent : muted}
+                    />
+                    <Text style={[styles.rowLabel, { color: text }]}>{entry.patient.name}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: muted }]}>Settings</Text>
         <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
@@ -98,6 +156,22 @@ export function ProfileScreen() {
         style={({ pressed }) => [styles.signOutButton, { borderColor: accent }, pressed && styles.dim]}>
         <Text style={[styles.signOutText, { color: accent }]}>Sign Out</Text>
       </Pressable>
+      </ScrollView>
+      <CreatePatientSheet
+        visible={createPatientVisible}
+        onClose={() => setCreatePatientVisible(false)}
+        onCreated={async (newPatient: Patient) => {
+          // refetchPatients() sets the shared patientLoading flag, which
+          // makes PatientProvider (lib/patient-context.tsx) unmount this
+          // whole tab tree behind a spinner until it resolves, then remount
+          // at the initial route — same as handleLeaveConfirm above, which
+          // is why that one has no success toast either: anything shown on
+          // this screen right before/after the await won't survive it.
+          setCreatePatientVisible(false);
+          await refetchPatients();
+          switchPatient(newPatient.id);
+        }}
+      />
     </View>
   );
 }
@@ -105,6 +179,8 @@ export function ProfileScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  content: {
     paddingHorizontal: 20,
     gap: 32,
   },
@@ -140,11 +216,20 @@ const styles = StyleSheet.create({
   section: {
     gap: 8,
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   sectionTitle: {
     fontSize: 13,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
+  },
+  addLink: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   card: {
     borderWidth: StyleSheet.hairlineWidth,

@@ -5,13 +5,24 @@ import { CreatePatientScreen } from '@/components/shift/create-patient-screen';
 import { InviteAcceptGate } from '@/components/patient/invite-accept-gate';
 import { useAppUser, type AppUser } from '@/hooks/use-app-user';
 import { useMyInvites } from '@/hooks/use-my-invites';
-import { usePatient, type Patient, type PatientEditableFields } from '@/hooks/use-patient';
+import { useMyPatients, type MyPatientMembership, type Patient, type PatientEditableFields } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 type PatientContextValue = {
   user: AppUser;
   patient: Patient;
   updatePatient: (fields: PatientEditableFields) => Promise<{ error: string | null }>;
+  // Every active patient this user belongs to, and the mutation to change
+  // which one `patient` above resolves to. Almost always length 1 — see
+  // components/profile/profile-screen.tsx, which only shows a switcher UI
+  // when there's actually a choice to make.
+  patients: MyPatientMembership[];
+  switchPatient: (patientId: string) => void;
+  // Re-reads the caller's patient_membership rows — needed after leaving a
+  // care team, since that patient should immediately drop out of `patients`
+  // and, if it was the active one, `patient` needs to resolve to whatever's
+  // left (or fall back to CreatePatientScreen if nothing is).
+  refetchPatients: () => Promise<void>;
 };
 
 const PatientContext = createContext<PatientContextValue | null>(null);
@@ -30,10 +41,12 @@ export function PatientProvider({ children }: PropsWithChildren) {
   const { user, loading: userLoading } = useAppUser();
   const {
     patient,
+    patients,
     loading: patientLoading,
     refetch: refetchPatient,
     updatePatient,
-  } = usePatient(user?.id ?? null);
+    switchPatient,
+  } = useMyPatients(user?.id ?? null);
   // Fetched unconditionally (not gated on "no patient yet") so its loading
   // state settles in step with patientLoading instead of one render behind
   // it — gating this on `!patient` created a frame where patient had just
@@ -80,6 +93,9 @@ export function PatientProvider({ children }: PropsWithChildren) {
   }
 
   return (
-    <PatientContext.Provider value={{ user, patient, updatePatient }}>{children}</PatientContext.Provider>
+    <PatientContext.Provider
+      value={{ user, patient, updatePatient, patients, switchPatient, refetchPatients: refetchPatient }}>
+      {children}
+    </PatientContext.Provider>
   );
 }
