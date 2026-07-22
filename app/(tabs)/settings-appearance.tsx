@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from '@/components/profile/placeholder-screen';
+import { AppearanceScreen } from '@/components/profile/appearance-screen';
 
 export default function SettingsAppearanceRoute() {
-  return <PlaceholderScreen title="Appearance" />;
+  return <AppearanceScreen />;
 }

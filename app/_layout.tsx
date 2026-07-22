@@ -6,6 +6,7 @@ import 'react-native-reanimated';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { ThemePreferenceProvider } from '@/lib/theme-preference-context';
 
 function RootNavigator() {
   const { session, isLoading } = useAuth();
@@ -30,7 +31,7 @@ function RootNavigator() {
   );
 }
 
-export default function RootLayout() {
+function AppShell() {
   const colorScheme = useColorScheme();
 
   return (
@@ -40,5 +41,13 @@ export default function RootLayout() {
       </AuthProvider>
       <StatusBar style="auto" />
     </ThemeProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <ThemePreferenceProvider>
+      <AppShell />
+    </ThemePreferenceProvider>
   );
 }
