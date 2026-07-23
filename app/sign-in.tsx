@@ -12,9 +12,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { resetPasswordRedirectUrl } from '@/lib/reset-password-url';
 import { supabase } from '@/lib/supabase';
 
-type Mode = 'signIn' | 'signUp';
+type Mode = 'signIn' | 'signUp' | 'forgotPassword';
 
 export default function SignInScreen() {
   const insets = useSafeAreaInsets();
@@ -23,6 +24,7 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   const showError = (title: string, message: string) => {
     if (Platform.OS === 'web') {
@@ -32,7 +34,31 @@ export default function SignInScreen() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      showError('Missing info', 'Enter your email.');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: resetPasswordRedirectUrl(),
+      });
+      if (error) {
+        showError('Couldn\'t send reset email', error.message);
+        return;
+      }
+      setResetSent(true);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
+    if (mode === 'forgotPassword') {
+      await handleForgotPassword();
+      return;
+    }
     if (!email.trim() || !password) {
       showError('Missing info', 'Enter an email and password.');
       return;
@@ -72,61 +98,119 @@ export default function SignInScreen() {
       style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.form}>
         <Text style={styles.title}>CareThread</Text>
-        <Text style={styles.subtitle}>
-          {mode === 'signIn' ? 'Sign in to your account' : 'Create an account'}
-        </Text>
 
-        {mode === 'signUp' && (
-          <TextInput
-            style={styles.input}
-            placeholder="Name"
-            placeholderTextColor="#8a8a8e"
-            autoCapitalize="words"
-            autoComplete="name"
-            value={name}
-            onChangeText={setName}
-          />
-        )}
-        <TextInput
-          style={styles.input}
-          placeholder="Email"
-          placeholderTextColor="#8a8a8e"
-          autoCapitalize="none"
-          autoComplete="email"
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail}
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor="#8a8a8e"
-          autoComplete={mode === 'signIn' ? 'password' : 'new-password'}
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
-
-        <Pressable
-          style={({ pressed }) => [styles.button, (pressed || isSubmitting) && styles.buttonDim]}
-          disabled={isSubmitting}
-          onPress={handleSubmit}>
-          {isSubmitting ? (
-            <ActivityIndicator color="#fff" />
+        {mode === 'forgotPassword' ? (
+          resetSent ? (
+            <>
+              <Text style={styles.subtitle}>Check your email</Text>
+              <Text style={styles.helperText}>
+                If an account exists for {email.trim()}, we&apos;ve sent a link to reset your password.
+              </Text>
+              <Pressable
+                style={styles.switchMode}
+                onPress={() => {
+                  setMode('signIn');
+                  setResetSent(false);
+                }}>
+                <Text style={styles.switchModeText}>Back to sign in</Text>
+              </Pressable>
+            </>
           ) : (
-            <Text style={styles.buttonText}>{mode === 'signIn' ? 'Sign In' : 'Sign Up'}</Text>
-          )}
-        </Pressable>
+            <>
+              <Text style={styles.subtitle}>Reset your password</Text>
+              <Text style={styles.helperText}>
+                Enter your email and we&apos;ll send you a link to set a new password.
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Email"
+                placeholderTextColor="#8a8a8e"
+                autoCapitalize="none"
+                autoComplete="email"
+                keyboardType="email-address"
+                value={email}
+                onChangeText={setEmail}
+              />
+              <Pressable
+                style={({ pressed }) => [styles.button, (pressed || isSubmitting) && styles.buttonDim]}
+                disabled={isSubmitting}
+                onPress={handleSubmit}>
+                {isSubmitting ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.buttonText}>Send Reset Link</Text>
+                )}
+              </Pressable>
+              <Pressable style={styles.switchMode} onPress={() => setMode('signIn')}>
+                <Text style={styles.switchModeText}>Back to sign in</Text>
+              </Pressable>
+            </>
+          )
+        ) : (
+          <>
+            <Text style={styles.subtitle}>
+              {mode === 'signIn' ? 'Sign in to your account' : 'Create an account'}
+            </Text>
 
-        <Pressable
-          style={styles.switchMode}
-          onPress={() => setMode(mode === 'signIn' ? 'signUp' : 'signIn')}>
-          <Text style={styles.switchModeText}>
-            {mode === 'signIn'
-              ? "Don't have an account? Sign up"
-              : 'Already have an account? Sign in'}
-          </Text>
-        </Pressable>
+            {mode === 'signUp' && (
+              <TextInput
+                style={styles.input}
+                placeholder="Name"
+                placeholderTextColor="#8a8a8e"
+                autoCapitalize="words"
+                autoComplete="name"
+                value={name}
+                onChangeText={setName}
+              />
+            )}
+            <TextInput
+              style={styles.input}
+              placeholder="Email"
+              placeholderTextColor="#8a8a8e"
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Password"
+              placeholderTextColor="#8a8a8e"
+              autoComplete={mode === 'signIn' ? 'password' : 'new-password'}
+              secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+            />
+
+            {mode === 'signIn' && (
+              <Pressable style={styles.forgotPassword} onPress={() => setMode('forgotPassword')}>
+                <Text style={styles.switchModeText}>Forgot password?</Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              style={({ pressed }) => [styles.button, (pressed || isSubmitting) && styles.buttonDim]}
+              disabled={isSubmitting}
+              onPress={handleSubmit}>
+              {isSubmitting ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.buttonText}>{mode === 'signIn' ? 'Sign In' : 'Sign Up'}</Text>
+              )}
+            </Pressable>
+
+            <Pressable
+              style={styles.switchMode}
+              onPress={() => setMode(mode === 'signIn' ? 'signUp' : 'signIn')}>
+              <Text style={styles.switchModeText}>
+                {mode === 'signIn'
+                  ? "Don't have an account? Sign up"
+                  : 'Already have an account? Sign in'}
+              </Text>
+            </Pressable>
+          </>
+        )}
       </View>
     </KeyboardAvoidingView>
   );
@@ -152,6 +236,16 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#8a8a8e',
     marginBottom: 12,
+  },
+  helperText: {
+    fontSize: 14,
+    textAlign: 'center',
+    color: '#8a8a8e',
+    marginBottom: 4,
+  },
+  forgotPassword: {
+    alignSelf: 'flex-end',
+    paddingVertical: 4,
   },
   input: {
     borderWidth: 1,

@@ -35,8 +35,12 @@ type ShiftControlProps = {
   onLogStatusCheck: (
     status: CheckInStatus,
     notes?: string
+  ) => Promise<{ error: string | null; id: string | null }>;
+  onRaiseFlag: (
+    severity: Severity,
+    description: string,
+    sourceStatusCheckId?: string
   ) => Promise<{ error: string | null }>;
-  onRaiseFlag: (severity: Severity, description: string) => Promise<{ error: string | null }>;
   draftHandoffSummary: () => string;
   onEndShift: (summary: string) => Promise<{ error: string | null }>;
   onToast: (message: string) => void;
@@ -193,7 +197,7 @@ export function ShiftControl({
           if (status === 'Concerning' || status === 'Urgent') {
             const severity: Severity = status === 'Urgent' ? 'high' : 'med';
             const description = notes || `Flagged via Check In: ${status}`;
-            const flagResult = await onRaiseFlag(severity, description);
+            const flagResult = await onRaiseFlag(severity, description, statusResult.id ?? undefined);
             if (flagResult.error) return flagResult;
           }
 

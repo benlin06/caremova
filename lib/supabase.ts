@@ -21,7 +21,12 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
     storage: isServer ? undefined : AsyncStorage,
     autoRefreshToken: !isServer,
     persistSession: !isServer,
-    detectSessionInUrl: false,
+    // Needed so the password-recovery email link (which lands on
+    // /reset-password with #access_token=...&type=recovery in the URL) gets
+    // turned into a session automatically. Only does anything on web (reads
+    // window.location internally); native recovery links are handled by
+    // app/reset-password.tsx's own Linking listener instead.
+    detectSessionInUrl: !isServer,
   },
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { DateTimeField } from '@/components/ui/date-time-field';
@@ -15,12 +15,13 @@ const STATUS_OPTIONS: { value: MedicationLogStatus; label: string }[] = [
   { value: 'refused', label: 'Refused' },
 ];
 
+type EntryChanges = { timestamp?: string; status?: MedicationLogStatus; notes?: string };
+
 type LogEntryDetailSheetProps = {
   visible: boolean;
   entry: ActivityLogEntry | null;
   onClose: () => void;
-  onSaveTimestamp: (entry: ActivityLogEntry, newIso: string) => Promise<{ error: string | null }>;
-  onSaveStatus: (entry: ActivityLogEntry, status: MedicationLogStatus) => Promise<{ error: string | null }>;
+  onSave: (entry: ActivityLogEntry, changes: EntryChanges) => Promise<{ error: string | null }>;
   onDelete: (entry: ActivityLogEntry) => void;
 };
 
@@ -28,8 +29,7 @@ export function LogEntryDetailSheet({
   visible,
   entry,
   onClose,
-  onSaveTimestamp,
-  onSaveStatus,
+  onSave,
   onDelete,
 }: LogEntryDetailSheetProps) {
   // Retains the last non-null entry so content stays rendered while the
@@ -37,13 +37,12 @@ export function LogEntryDetailSheet({
   // the parent clears its selection.
   const [displayEntry, setDisplayEntry] = useState<ActivityLogEntry | null>(entry);
   const [editedDate, setEditedDate] = useState(() => new Date());
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editedStatus, setEditedStatus] = useState<MedicationLogStatus | null>(null);
-  const [savingStatus, setSavingStatus] = useState(false);
-  const [statusErrorMessage, setStatusErrorMessage] = useState<string | null>(null);
+  const [editedNotes, setEditedNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -55,13 +54,12 @@ export function LogEntryDetailSheet({
     if (visible && entry) {
       setDisplayEntry(entry);
       setEditedDate(new Date(entry.timestamp));
-      setErrorMessage(null);
+      setEditedStatus(entry.medicationStatus ?? null);
+      setEditedNotes(entry.notes ?? '');
       setSaving(false);
+      setErrorMessage(null);
       setConfirmVisible(false);
       setDeleting(false);
-      setEditedStatus(entry.medicationStatus ?? null);
-      setSavingStatus(false);
-      setStatusErrorMessage(null);
     }
   }, [visible, entry]);
 
@@ -71,27 +69,23 @@ export function LogEntryDetailSheet({
   const timestampEditable = detailEntry.kind !== 'flag';
   const dirty = editedDate.toISOString() !== new Date(detailEntry.timestamp).toISOString();
   const statusDirty = editedStatus !== null && editedStatus !== detailEntry.medicationStatus;
+  const notesDirty = editedNotes.trim() !== (detailEntry.notes ?? '').trim();
+  const anyDirty = dirty || statusDirty || notesDirty;
 
+  // Single Save action for the whole sheet — commits whichever of
+  // timestamp/status/notes were actually touched, regardless of which
+  // section they live in, instead of each section having its own Save.
   const handleSave = async () => {
     setSaving(true);
     setErrorMessage(null);
-    const { error } = await onSaveTimestamp(detailEntry, editedDate.toISOString());
+    const changes: EntryChanges = {};
+    if (dirty) changes.timestamp = editedDate.toISOString();
+    if (statusDirty && editedStatus) changes.status = editedStatus;
+    if (notesDirty) changes.notes = editedNotes;
+    const { error } = await onSave(detailEntry, changes);
     setSaving(false);
     if (error) {
       setErrorMessage(error);
-      return;
-    }
-    onClose();
-  };
-
-  const handleSaveStatus = async () => {
-    if (!editedStatus) return;
-    setSavingStatus(true);
-    setStatusErrorMessage(null);
-    const { error } = await onSaveStatus(detailEntry, editedStatus);
-    setSavingStatus(false);
-    if (error) {
-      setStatusErrorMessage(error);
       return;
     }
     onClose();
@@ -143,25 +137,23 @@ export function LogEntryDetailSheet({
             {detailEntry.actorName} · {formatAbsolute(detailEntry.timestamp)}
           </Text>
 
+          <View style={[styles.section, { borderTopColor: border }]}>
+            <Text style={[styles.label, { color: muted }]}>Notes</Text>
+            <TextInput
+              style={[styles.notesInput, { color: text, borderColor: border }]}
+              value={editedNotes}
+              onChangeText={setEditedNotes}
+              placeholder="Add notes"
+              placeholderTextColor={muted}
+              multiline
+              editable={!saving}
+            />
+          </View>
+
           {detailEntry.kind === 'medication' && (
             <View style={[styles.section, { borderTopColor: border }]}>
               <Text style={[styles.label, { color: muted }]}>Correct Status</Text>
-              <PillSelect options={STATUS_OPTIONS} value={editedStatus} onChange={setEditedStatus} disabled={savingStatus} />
-              {statusErrorMessage && <Text style={[styles.error, { color: danger }]}>{statusErrorMessage}</Text>}
-              <Pressable
-                onPress={handleSaveStatus}
-                disabled={savingStatus || !statusDirty}
-                style={({ pressed }) => [
-                  styles.saveButton,
-                  { backgroundColor: accent },
-                  (pressed || savingStatus || !statusDirty) && styles.dim,
-                ]}>
-                {savingStatus ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.saveButtonText}>Save</Text>
-                )}
-              </Pressable>
+              <PillSelect options={STATUS_OPTIONS} value={editedStatus} onChange={setEditedStatus} disabled={saving} />
             </View>
           )}
 
@@ -175,24 +167,25 @@ export function LogEntryDetailSheet({
                 style={({ pressed }) => [styles.rightNow, pressed && styles.dim]}>
                 <Text style={[styles.rightNowText, { color: accent }]}>Right Now</Text>
               </Pressable>
-              {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
-              <Pressable
-                onPress={handleSave}
-                disabled={saving || !dirty}
-                style={({ pressed }) => [
-                  styles.saveButton,
-                  { backgroundColor: accent },
-                  (pressed || saving || !dirty) && styles.dim,
-                ]}>
-                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveButtonText}>Save</Text>}
-              </Pressable>
             </View>
           )}
 
           <View style={[styles.section, { borderTopColor: border }]}>
+            {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
+            <Pressable
+              onPress={handleSave}
+              disabled={saving || !anyDirty}
+              style={({ pressed }) => [
+                styles.saveButton,
+                { backgroundColor: accent },
+                (pressed || saving || !anyDirty) && styles.dim,
+              ]}>
+              {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveButtonText}>Save</Text>}
+            </Pressable>
             <Pressable
               onPress={() => setConfirmVisible(true)}
-              style={({ pressed }) => [styles.deleteButton, { borderColor: danger }, pressed && styles.dim]}>
+              disabled={saving}
+              style={({ pressed }) => [styles.deleteButton, { borderColor: danger }, (pressed || saving) && styles.dim]}>
               <Text style={[styles.deleteButtonText, { color: danger }]}>Delete Entry</Text>
             </Pressable>
           </View>
@@ -230,6 +223,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
+  },
+  notesInput: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 15,
+    minHeight: 72,
+    textAlignVertical: 'top',
   },
   rightNow: {
     alignSelf: 'flex-start',

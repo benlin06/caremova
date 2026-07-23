@@ -42,7 +42,7 @@ export function ProfileScreen() {
 
   const { user, patient, patients, switchPatient, refetchPatients } = usePatientContext();
   const { invites, refetch: refetchInvites } = useMyInvites(user.id);
-  const { hasActiveShift } = useMyActiveShift(patient.id, user.id);
+  const { hasActiveShift, refetch: refetchActiveShift } = useMyActiveShift(patient.id, user.id);
   const [createPatientVisible, setCreatePatientVisible] = useState(false);
   const [switchTarget, setSwitchTarget] = useState<{ patientId: string; name: string } | null>(null);
 
@@ -50,10 +50,16 @@ export function ProfileScreen() {
   // patient-profile-screen.tsx), so without this, a fresh invite arriving
   // or an invite accepted/declined from the Invites screen would leave this
   // screen's own useMyInvites instance stale until a full app reload.
+  // refetchActiveShift is included for the same reason: hasActiveShift only
+  // fetches on mount/patientId change, so starting a shift from the Shift
+  // tab and then tabbing over here (without patientId ever changing) would
+  // otherwise leave hasActiveShift stuck at its stale "false" and silently
+  // skip the switch warning below.
   useFocusEffect(
     useCallback(() => {
       refetchInvites();
-    }, [refetchInvites])
+      refetchActiveShift();
+    }, [refetchInvites, refetchActiveShift])
   );
 
   return (
@@ -194,12 +200,11 @@ export function ProfileScreen() {
         title="Switch patients?"
         message={
           switchTarget
-            ? `You have an active shift for ${patient.name}. Switching patients won't end it automatically — end shift first?`
+            ? `Your shift for ${patient.name} keeps running in the background — switching just changes which patient you're viewing. Go to ${patient.name}'s Shift tab when you're ready to end it.`
             : ''
         }
-        confirmLabel="Switch Anyway"
-        cancelLabel="Keep Shift Active"
-        destructive
+        confirmLabel="Switch"
+        cancelLabel="Cancel"
         onCancel={() => setSwitchTarget(null)}
         onConfirm={() => {
           if (!switchTarget) return;

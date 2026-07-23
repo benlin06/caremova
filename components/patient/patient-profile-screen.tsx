@@ -7,6 +7,7 @@ import { LogEntryDetailSheet } from '@/components/logs/log-entry-detail-sheet';
 import { LogEntryRow } from '@/components/logs/log-entry-row';
 import { AddMedicationSheet } from '@/components/shift/add-medication-sheet';
 import { EditMedicationSheet } from '@/components/shift/edit-medication-sheet';
+import { DeletePatientDialog } from '@/components/patient/delete-patient-dialog';
 import { EditPatientSheet } from '@/components/patient/edit-patient-sheet';
 import { InviteSheet } from '@/components/patient/invite-sheet';
 import { TransferPrimarySheet } from '@/components/patient/transfer-primary-sheet';
@@ -79,7 +80,7 @@ export function PatientProfileScreen() {
   const accentSoft = useThemeColor({}, 'accentSoft');
   const danger = useThemeColor({}, 'danger');
 
-  const { user, patient, updatePatient, refetchPatients } = usePatientContext();
+  const { user, patient, updatePatient, deletePatient, refetchPatients } = usePatientContext();
   const {
     medications,
     loading: medsLoading,
@@ -103,8 +104,7 @@ export function PatientProfileScreen() {
     error: logsError,
     refetch: refetchLogs,
     deleteEntry,
-    updateEntryTimestamp,
-    updateEntryStatus,
+    updateEntry,
   } = useActivityLog(patient.id);
 
   // Tabs stay mounted when inactive, so without this anything logged from
@@ -128,6 +128,7 @@ export function PatientProfileScreen() {
   const [leaveConfirmVisible, setLeaveConfirmVisible] = useState(false);
   const [leavingTeam, setLeavingTeam] = useState(false);
   const [transferVisible, setTransferVisible] = useState(false);
+  const [deleteVisible, setDeleteVisible] = useState(false);
   const ageSex = formatAgeSex(patient.dob, patient.sex);
   const conditions = parseConditions(patient.primary_conditions);
 
@@ -136,17 +137,15 @@ export function PatientProfileScreen() {
     showToast(`Deleted "${entry.title}"`, { action: { label: 'Undo', onPress: undo }, durationMs: 5000 });
   };
 
-  const handleLeavePress = () => {
-    // A primary_caretaker is never actually removable here (the RPC itself
-    // refuses it too — see 20260721000000_leave_care_team.sql) — an
-    // orphaned patient with no primary caretaker isn't a recoverable state,
-    // so this is surfaced as a clear message rather than opening a confirm
-    // dialog that would just fail.
-    if (myRole === 'primary_caretaker') {
-      showToast("As the primary caretaker, you can't leave this care team.");
-      return;
+  const handleLeavePress = () => setLeaveConfirmVisible(true);
+
+  const handleDeleteConfirm = async () => {
+    const result = await deletePatient();
+    if (!result.error) {
+      setDeleteVisible(false);
+      await refetchPatients();
     }
-    setLeaveConfirmVisible(true);
+    return result;
   };
 
   const handleLeaveConfirm = async () => {
@@ -273,9 +272,20 @@ export function PatientProfileScreen() {
                 <Text style={[styles.teamLinkText, { color: accent }]}>Transfer Primary Caretaker</Text>
               </Pressable>
             )}
-            <Pressable onPress={handleLeavePress} hitSlop={8}>
-              <Text style={[styles.teamLinkText, { color: danger }]}>Leave Care Team</Text>
-            </Pressable>
+            {myRole === 'primary_caretaker' ? (
+              // A primary_caretaker can never leave (that would orphan the
+              // patient — see 20260721000000_leave_care_team.sql), so the
+              // equivalent "get this patient off my list" action here is
+              // archiving the patient (see DeletePatientDialog) instead of a
+              // Leave link that would just fail.
+              <Pressable onPress={() => setDeleteVisible(true)} hitSlop={8}>
+                <Text style={[styles.teamLinkText, { color: danger }]}>Delete Patient</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={handleLeavePress} hitSlop={8}>
+                <Text style={[styles.teamLinkText, { color: danger }]}>Leave Care Team</Text>
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -398,18 +408,19 @@ export function PatientProfileScreen() {
         onClose={() => setTransferVisible(false)}
         onTransfer={handleTransferConfirm}
       />
+      <DeletePatientDialog
+        visible={deleteVisible}
+        patientName={patient.name}
+        onCancel={() => setDeleteVisible(false)}
+        onConfirm={handleDeleteConfirm}
+      />
       <LogEntryDetailSheet
         visible={!!selectedEntry}
         entry={selectedEntry}
         onClose={() => setSelectedEntry(null)}
-        onSaveTimestamp={async (entry, newIso) => {
-          const result = await updateEntryTimestamp(entry, newIso);
-          if (!result.error) showToast('Timestamp updated');
-          return result;
-        }}
-        onSaveStatus={async (entry, status) => {
-          const result = await updateEntryStatus(entry, status);
-          if (!result.error) showToast('Status updated');
+        onSave={async (entry, changes) => {
+          const result = await updateEntry(entry, changes);
+          if (!result.error) showToast('Entry updated');
           return result;
         }}
         onDelete={handleDelete}

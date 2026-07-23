@@ -111,7 +111,21 @@
       "Bash(curl -s -X POST https://lwraxqpfbzazddrwdmwa.supabase.co/auth/v1/signup -H 'apikey: sb_publishable_BJHGr2QwCiNZY6nh-iX-DA_isRM96xn' -H 'Content-Type: application/json' -d '{\"email\":\"carethread.test.primary@example.com\",\"password\":\"TestPass123!\",\"data\":{\"name\":\"Test Primary Caretaker\"}}')",
       "Bash(echo \"TSC EXIT: $?\")",
       "Bash(echo \"LINT EXIT: $?\")",
-      "Bash(echo \"tsc exit: $?\")"
+      "Bash(echo \"tsc exit: $?\")",
+      "Bash(curl -sf http://localhost:8081 -o /dev/null)",
+      "Bash(curl -s http://localhost:8081)",
+      "Bash(curl -s http://localhost:8081 -o /dev/null -w \"%{http_code}\\\\n\")",
+      "Bash(python3 *)",
+      "Bash(git check-ignore *)",
+      "Bash(echo \"exit:$?\")",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(ps -p 73624 -o pid,etime,command)",
+      "Bash(curl -sf http://localhost:8081 -o /dev/null -w \"HTTP %{http_code}\\\\n\")",
+      "Bash(ps -p 73624 -o pid,command)",
+      "Bash(sed -i '' \"s/input\\\\[type=\\\\\"email\\\\\"\\\\], input\\\\[placeholder\\\\*=\\\\\"mail\\\\\" i\\\\]'\\\\\\).locator\\('visible=true'\\)/input[type=\\\\\"email\\\\\"]:visible, input[placeholder*=\\\\\"mail\\\\\" i]:visible'\\)/\" helpers.js)",
+      "Bash(sed -i '' \"s/input\\\\[type=\\\\\"password\\\\\"\\\\], input\\\\[placeholder\\\\*=\\\\\"assword\\\\\" i\\\\]'\\\\\\).locator\\('visible=true'\\)/input[type=\\\\\"password\\\\\"]:visible, input[placeholder*=\\\\\"assword\\\\\" i]:visible'\\)/\" helpers.js)"
     ]
   }
 }

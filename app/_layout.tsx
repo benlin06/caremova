@@ -27,6 +27,10 @@ function RootNavigator() {
       <Stack.Protected guard={!session}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
+      {/* Not inside either Protected group on purpose — see the comment atop
+          app/reset-password.tsx for why it must stay reachable across the
+          session flip that happens mid-flow when a recovery link resolves. */}
+      <Stack.Screen name="reset-password" options={{ headerShown: false }} />
     </Stack>
   );
 }

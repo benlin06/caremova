@@ -3,16 +3,22 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { CreatePatientScreen } from '@/components/shift/create-patient-screen';
 import { InviteAcceptGate } from '@/components/patient/invite-accept-gate';
-import { useAppUser, type AppUser } from '@/hooks/use-app-user';
+import { useAppUser, type AppUser, type ProfileEditableFields } from '@/hooks/use-app-user';
 import { useMyInvites } from '@/hooks/use-my-invites';
 import { useMyPatients, type MyPatientMembership, type Patient, type PatientEditableFields } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 type PatientContextValue = {
   user: AppUser;
-  updateUserName: (name: string) => Promise<{ error: string | null }>;
+  updateProfile: (fields: ProfileEditableFields) => Promise<{ error: string | null }>;
+  updateEmail: (email: string) => Promise<{ error: string | null }>;
+  sendPasswordReset: () => Promise<{ error: string | null }>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<{ error: string | null }>;
   patient: Patient;
   updatePatient: (fields: PatientEditableFields) => Promise<{ error: string | null }>;
+  // Archives the active patient (soft delete — see deletePatient in
+  // hooks/use-patient.ts). Restricted server-side (RLS) to primary_caretaker.
+  deletePatient: () => Promise<{ error: string | null }>;
   // Every active patient this user belongs to, and the mutation to change
   // which one `patient` above resolves to. Almost always length 1 — see
   // components/profile/profile-screen.tsx, which only shows a switcher UI
@@ -39,7 +45,14 @@ export function usePatientContext() {
 
 export function PatientProvider({ children }: PropsWithChildren) {
   const background = useThemeColor({}, 'background');
-  const { user, loading: userLoading, updateName: updateUserName } = useAppUser();
+  const {
+    user,
+    loading: userLoading,
+    updateProfile,
+    updateEmail,
+    sendPasswordReset,
+    changePassword,
+  } = useAppUser();
   const {
     patient,
     patients,
@@ -47,6 +60,7 @@ export function PatientProvider({ children }: PropsWithChildren) {
     refetch: refetchPatient,
     updatePatient,
     switchPatient,
+    deletePatient,
   } = useMyPatients(user?.id ?? null);
   // Fetched unconditionally (not gated on "no patient yet") so its loading
   // state settles in step with patientLoading instead of one render behind
@@ -97,9 +111,13 @@ export function PatientProvider({ children }: PropsWithChildren) {
     <PatientContext.Provider
       value={{
         user,
-        updateUserName,
+        updateProfile,
+        updateEmail,
+        sendPasswordReset,
+        changePassword,
         patient,
         updatePatient,
+        deletePatient,
         patients,
         switchPatient,
         refetchPatients: refetchPatient,

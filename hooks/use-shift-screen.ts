@@ -396,19 +396,27 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     [patientId, userId, refreshShiftActivity]
   );
 
+  // Returns the new row's id (not just success/failure) so a Concerning/
+  // Urgent check-in can link the flag it raises back to this check-in via
+  // issue_flag.source_status_check_id — see raiseFlag below and
+  // CheckInSheet's onConfirm handler in components/shift/shift-control.tsx.
   const logStatusCheck = useCallback(
     async (status: CheckInStatus, notes?: string) => {
-      if (!patientId || !userId) return { error: 'Not ready yet' };
-      const { error } = await supabase.from('intake_log').insert({
-        patient_id: patientId,
-        logged_by: userId,
-        type: 'status_check',
-        amount: status,
-        detail: notes?.trim() || null,
-      });
-      if (error) return { error: error.message };
+      if (!patientId || !userId) return { error: 'Not ready yet', id: null };
+      const { data, error } = await supabase
+        .from('intake_log')
+        .insert({
+          patient_id: patientId,
+          logged_by: userId,
+          type: 'status_check',
+          amount: status,
+          detail: notes?.trim() || null,
+        })
+        .select('id')
+        .single();
+      if (error) return { error: error.message, id: null };
       await Promise.all([refreshLastStatus(), refreshShiftActivity()]);
-      return { error: null };
+      return { error: null, id: data.id as string };
     },
     [patientId, userId, refreshLastStatus, refreshShiftActivity]
   );
@@ -468,12 +476,21 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     [patientId, userId, refreshShiftActivity]
   );
 
+  // sourceStatusCheckId links this flag back to the check-in that raised it
+  // (issue_flag.source_status_check_id — see 20260723020000_issue_flag_
+  // source_status_check.sql), so the Activity Log can render the two as one
+  // merged entry instead of two unrelated ones. Left undefined for flags
+  // raised directly (not via a check-in).
   const raiseFlag = useCallback(
-    async (severity: Severity, description: string) => {
+    async (severity: Severity, description: string, sourceStatusCheckId?: string) => {
       if (!patientId || !userId) return { error: 'Not ready yet' };
-      const { error } = await supabase
-        .from('issue_flag')
-        .insert({ patient_id: patientId, raised_by: userId, severity, description });
+      const { error } = await supabase.from('issue_flag').insert({
+        patient_id: patientId,
+        raised_by: userId,
+        severity,
+        description,
+        source_status_check_id: sourceStatusCheckId ?? null,
+      });
       if (error) return { error: error.message };
       await Promise.all([refreshFlags(), refreshShiftActivity()]);
       return { error: null };
@@ -481,25 +498,10 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     [patientId, userId, refreshFlags, refreshShiftActivity]
   );
 
-  // Reopens the last ended shift (clears ended_at) — e.g. it was ended by
-  // mistake. RLS (shift_update_primary) already restricts this to
-  // primary_caretaker. Only meaningful when nothing else is currently
-  // active: the app's model assumes at most one active shift per patient, so
-  // the caller must check !activeShift before offering this (see
-  // shift-screen.tsx).
-  const reopenLastShift = useCallback(async () => {
-    if (!lastEndedShift) return { error: 'No ended shift to reopen' };
-    const { error } = await supabase
-      .from('shift')
-      .update({ ended_at: null })
-      .eq('id', lastEndedShift.id);
-    if (error) return { error: error.message };
-    await Promise.all([refreshActiveShift(), refreshLastEndedShift()]);
-    return { error: null };
-  }, [lastEndedShift, refreshActiveShift, refreshLastEndedShift]);
-
-  // Corrects the end time of the last ended shift without reopening it —
-  // for when the shift was ended correctly but at the wrong time.
+  // Corrects the end time of the last ended shift — for when the shift was
+  // ended correctly but at the wrong time. Reopening a shift entirely was
+  // removed as a half-built, confusing option; this is the only correction
+  // offered.
   const correctShiftEndTime = useCallback(
     async (newEndIso: string) => {
       if (!lastEndedShift) return { error: 'No ended shift to correct' };
@@ -558,7 +560,6 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     startSleep,
     endSleep,
     logCompletedSleep,
-    reopenLastShift,
     correctShiftEndTime,
   };
 }

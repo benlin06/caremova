@@ -62,9 +62,17 @@ export function useMyPatients(userId: string | null) {
     const [{ data, error }, storedId] = await Promise.all([
       supabase
         .from('patient_membership')
-        .select('patient_id, patient:patient_id(id, name, dob, photo_url, primary_conditions, sex)')
+        // `!inner` on the embedded patient is required for `.eq('patient.status', ...)`
+        // below to actually exclude non-matching rows — without it PostgREST
+        // just returns `patient: null` for a filtered-out embed instead of
+        // dropping the row. Archived patients (patient.status = 'archived',
+        // set by deletePatient below) stay out of this list — they should
+        // disappear from the Patient list/switcher for everyone, even though
+        // the underlying rows and RLS access are untouched by archiving.
+        .select('patient_id, patient:patient_id!inner(id, name, dob, photo_url, primary_conditions, sex)')
         .eq('user_id', userId)
         .eq('status', 'active')
+        .eq('patient.status', 'active')
         .order('created_at', { ascending: true }),
       AsyncStorage.getItem(activePatientStorageKey(userId)),
     ]);
@@ -130,6 +138,22 @@ export function useMyPatients(userId: string | null) {
     [active]
   );
 
+  // "Delete Patient" is a soft delete: it sets patient.status to 'archived'
+  // rather than removing the row (20260723010000_patient_archive_status.sql
+  // also drops the old hard-delete RLS policy, so a real delete isn't even
+  // reachable through the API anymore). Archiving is restricted to
+  // primary_caretaker by the existing patient_update_primary policy — no new
+  // policy or RPC needed. Archived patients drop out of fetchPatients above
+  // for everyone, but patient_membership is untouched, so read access for
+  // the rest of the care team (medications, logs, messages, etc.) is
+  // unaffected — that's the whole point.
+  const deletePatient = useCallback(async () => {
+    if (!active) return { error: 'Not ready yet' };
+    const { error } = await supabase.from('patient').update({ status: 'archived' }).eq('id', active.patientId);
+    if (error) return { error: error.message };
+    return { error: null };
+  }, [active]);
+
   return {
     patients,
     patient: active?.patient ?? null,
@@ -137,5 +161,6 @@ export function useMyPatients(userId: string | null) {
     refetch: fetchPatients,
     switchPatient,
     updatePatient,
+    deletePatient,
   };
 }

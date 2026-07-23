@@ -27,7 +27,13 @@ export function LogEntryRow({ entry, onPress }: { entry: ActivityLogEntry; onPre
   const accent = useThemeColor({}, 'accent');
   const accentSoft = useThemeColor({}, 'accentSoft');
 
-  const tint = entry.kind === 'flag' && entry.severity ? getSeverityColor(colors, entry.severity) : accent;
+  // A Concerning/Urgent check-in's entry carries `severity` too (merged with
+  // the flag it raised — see useActivityLog), so it gets the same
+  // severity-tinted flag icon as a standalone flag instead of duplicating a
+  // separate "Flag raised" row right under it.
+  const raisedFlag = entry.kind === 'statusCheck' && !!entry.severity;
+  const tint = (entry.kind === 'flag' || raisedFlag) && entry.severity ? getSeverityColor(colors, entry.severity) : accent;
+  const icon = raisedFlag ? 'flag.fill' : KIND_ICON[entry.kind];
 
   return (
     <Pressable
@@ -39,7 +45,7 @@ export function LogEntryRow({ entry, onPress }: { entry: ActivityLogEntry; onPre
         pressed && onPress && styles.pressed,
       ]}>
       <View style={[styles.iconWrap, { backgroundColor: accentSoft }]}>
-        <IconSymbol name={KIND_ICON[entry.kind]} size={18} color={tint} />
+        <IconSymbol name={icon} size={18} color={tint} />
       </View>
       <View style={styles.rowBody}>
         <Text style={[styles.rowTitle, { color: text }]}>{entry.title}</Text>

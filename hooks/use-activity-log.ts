@@ -21,6 +21,11 @@ export type ActivityLogEntry = {
   // status correction (given/missed/refused) independent of the
   // already-editable timestamp.
   medicationStatus?: MedicationLogStatus;
+  // The raw free-text field backing this entry (medication_log.notes /
+  // intake_log.detail / issue_flag.description), independent of `subtitle`
+  // above — subtitle sometimes composes notes with other fields (e.g.
+  // medication's `dosage · notes`), so it isn't safe to edit directly.
+  notes: string | null;
 };
 
 // Which table/column backs each entry kind, for delete + timestamp-edit
@@ -32,6 +37,19 @@ const TABLE_BY_KIND: Record<ActivityLogKind, { table: string; timestampColumn: s
   statusCheck: { table: 'intake_log', timestampColumn: 'timestamp' },
   sleep: { table: 'intake_log', timestampColumn: 'timestamp' },
   flag: { table: 'issue_flag', timestampColumn: null },
+};
+
+// The free-text column each kind's Notes field reads/writes. issue_flag's
+// `description` is NOT NULL (it's the flag's substance, not an optional
+// add-on), so updateEntry below stores '' rather than null for that one
+// kind — every other kind's column is nullable and stores null for "empty".
+const NOTES_COLUMN_BY_KIND: Record<ActivityLogKind, string> = {
+  medication: 'notes',
+  intake: 'detail',
+  lkw: 'detail',
+  statusCheck: 'detail',
+  sleep: 'detail',
+  flag: 'description',
 };
 
 const UNDO_GRACE_PERIOD_MS = 5000;
@@ -97,7 +115,7 @@ export function useActivityLog(patientId: string | null) {
       supabase
         .from('issue_flag')
         .select(
-          'id, severity, description, status, created_at, raised_by:raised_by(name), resolved_by:resolved_by(name)'
+          'id, severity, description, status, created_at, source_status_check_id, raised_by:raised_by(name), resolved_by:resolved_by(name)'
         )
         .eq('patient_id', patientId)
         .order('created_at', { ascending: false }),
@@ -106,6 +124,18 @@ export function useActivityLog(patientId: string | null) {
     const firstError =
       medicationLogs.error?.message ?? intakeLogs.error?.message ?? flags.error?.message ?? null;
     if (firstError) setError(firstError);
+
+    // A Concerning/Urgent check-in raises a flag alongside its status_check
+    // row (see CheckInSheet's onConfirm in components/shift/shift-control.tsx),
+    // linked via issue_flag.source_status_check_id. Rather than show both as
+    // separate entries, fold the flag into its check-in's entry below and
+    // drop it from flagEntries — mergedFlagIds tracks which ones were used
+    // that way so they aren't rendered twice.
+    const flagsBySourceCheckId = new Map<string, NonNullable<typeof flags.data>[number]>();
+    (flags.data ?? []).forEach((row) => {
+      if (row.source_status_check_id) flagsBySourceCheckId.set(row.source_status_check_id, row);
+    });
+    const mergedFlagIds = new Set<string>();
 
     const medicationEntries: ActivityLogEntry[] = (medicationLogs.data ?? []).map((row) => {
       const medication = Array.isArray(row.medication) ? row.medication[0] : row.medication;
@@ -118,6 +148,7 @@ export function useActivityLog(patientId: string | null) {
         subtitle: [medication?.dosage, row.notes].filter(Boolean).join(' · ') || null,
         actorName: actorName(row.administered_by),
         medicationStatus: row.status as MedicationLogStatus,
+        notes: row.notes ?? null,
       };
     });
 
@@ -131,17 +162,24 @@ export function useActivityLog(patientId: string | null) {
           title: 'Last seen well marked',
           subtitle: null,
           actorName: actorName(row.logged_by),
+          notes: row.detail ?? null,
         };
       }
       if (row.type === 'status_check') {
+        const flag = flagsBySourceCheckId.get(row.id);
+        if (flag) mergedFlagIds.add(flag.id);
+        const baseTitle = row.amount ? `Checked in — ${row.amount}` : 'Checked in';
         return {
           id: `intake-${row.id}`,
           rawId: row.id,
           kind: 'statusCheck',
           timestamp: row.timestamp,
-          title: row.amount ? `Checked in — ${row.amount}` : 'Checked in',
+          title: flag ? `${baseTitle} · Flag raised` : baseTitle,
           subtitle: row.detail ?? null,
           actorName: actorName(row.logged_by),
+          notes: row.detail ?? null,
+          severity: flag?.severity,
+          flagStatus: flag?.status,
         };
       }
       if (row.type === 'sleep') {
@@ -155,6 +193,7 @@ export function useActivityLog(patientId: string | null) {
             : 'Sleep — in progress',
           subtitle: row.detail ?? null,
           actorName: actorName(row.logged_by),
+          notes: row.detail ?? null,
         };
       }
       const typeLabel = row.type === 'food' ? 'Food' : 'Fluid';
@@ -167,20 +206,24 @@ export function useActivityLog(patientId: string | null) {
         title: amountLabel ? `${typeLabel} intake — ${amountLabel}` : `${typeLabel} intake`,
         subtitle: row.detail ?? null,
         actorName: actorName(row.logged_by),
+        notes: row.detail ?? null,
       };
     });
 
-    const flagEntries: ActivityLogEntry[] = (flags.data ?? []).map((row) => ({
-      id: `flag-${row.id}`,
-      rawId: row.id,
-      kind: 'flag',
-      timestamp: row.created_at,
-      title: `Flag raised · ${row.status === 'resolved' ? 'Resolved' : 'Open'}`,
-      subtitle: row.description,
-      actorName: actorName(row.raised_by),
-      severity: row.severity,
-      flagStatus: row.status,
-    }));
+    const flagEntries: ActivityLogEntry[] = (flags.data ?? [])
+      .filter((row) => !mergedFlagIds.has(row.id))
+      .map((row) => ({
+        id: `flag-${row.id}`,
+        rawId: row.id,
+        kind: 'flag',
+        timestamp: row.created_at,
+        title: `Flag raised · ${row.status === 'resolved' ? 'Resolved' : 'Open'}`,
+        subtitle: row.description,
+        actorName: actorName(row.raised_by),
+        severity: row.severity,
+        flagStatus: row.status,
+        notes: row.description ?? null,
+      }));
 
     const merged = [...medicationEntries, ...intakeEntries, ...flagEntries]
       .filter((e) => !pendingDeleteIds.current.has(e.id))
@@ -227,30 +270,37 @@ export function useActivityLog(patientId: string | null) {
     return { undo };
   }, []);
 
-  const updateEntryTimestamp = useCallback(async (entry: ActivityLogEntry, newIso: string) => {
-    const { table, timestampColumn } = TABLE_BY_KIND[entry.kind];
-    if (!timestampColumn) return { error: 'This entry\'s time cannot be edited' };
-    const { error } = await supabase
-      .from(table)
-      .update({ [timestampColumn]: newIso })
-      .eq('id', entry.rawId);
-    if (error) return { error: error.message };
-    setEntries((prev) =>
-      prev
-        .map((e) => (e.id === entry.id ? { ...e, timestamp: newIso } : e))
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    );
-    return { error: null };
-  }, []);
+  // Commits whatever subset of (timestamp, status, notes) actually changed
+  // in the entry detail sheet as a single update — the sheet has one Save
+  // action regardless of which of its sections were touched, so this is the
+  // one function it calls, rather than one call per section. For medication
+  // entries all three live on the same medication_log row, so this is a
+  // single round trip; other kinds simply don't set the fields they don't
+  // support (`payload` ends up with only the keys that apply).
+  const updateEntry = useCallback(
+    async (
+      entry: ActivityLogEntry,
+      changes: { timestamp?: string; status?: MedicationLogStatus; notes?: string }
+    ) => {
+      const { table, timestampColumn } = TABLE_BY_KIND[entry.kind];
+      const notesColumn = NOTES_COLUMN_BY_KIND[entry.kind];
+      const payload: Record<string, string | null> = {};
 
-  // Corrects a logged medication's status (given/missed/refused) after the
-  // fact — distinct from updateEntryTimestamp above, which only ever touched
-  // the time. RLS (medication_log_update_carers) already limits this to
-  // primary_caretaker/caretaker, same as the timestamp edit.
-  const updateEntryStatus = useCallback(
-    async (entry: ActivityLogEntry, status: MedicationLogStatus) => {
-      if (entry.kind !== 'medication') return { error: "This entry's status cannot be edited" };
-      const { error } = await supabase.from('medication_log').update({ status }).eq('id', entry.rawId);
+      if (changes.timestamp !== undefined) {
+        if (!timestampColumn) return { error: "This entry's time cannot be edited" };
+        payload[timestampColumn] = changes.timestamp;
+      }
+      if (changes.status !== undefined) {
+        if (entry.kind !== 'medication') return { error: "This entry's status cannot be edited" };
+        payload.status = changes.status;
+      }
+      if (changes.notes !== undefined) {
+        const trimmed = changes.notes.trim();
+        payload[notesColumn] = entry.kind === 'flag' ? trimmed : trimmed || null;
+      }
+      if (Object.keys(payload).length === 0) return { error: null };
+
+      const { error } = await supabase.from(table).update(payload).eq('id', entry.rawId);
       if (error) return { error: error.message };
       await refetch();
       return { error: null };
@@ -258,5 +308,12 @@ export function useActivityLog(patientId: string | null) {
     [refetch]
   );
 
-  return { entries, loading, error, refetch, deleteEntry, updateEntryTimestamp, updateEntryStatus };
+  return {
+    entries,
+    loading,
+    error,
+    refetch,
+    deleteEntry,
+    updateEntry,
+  };
 }

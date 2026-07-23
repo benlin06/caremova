@@ -53,7 +53,6 @@ export function ShiftScreen() {
     startSleep,
     endSleep,
     logCompletedSleep,
-    reopenLastShift,
     correctShiftEndTime,
   } = useShiftScreen(patient.id, user.id);
   // Single source of truth for today's medication statuses — the card and
@@ -153,16 +152,10 @@ export function ShiftScreen() {
       <ShiftCorrectionSheet
         visible={shiftCorrectionVisible}
         shift={lastEndedShift}
-        canReopen={!activeShift}
         onClose={() => setShiftCorrectionVisible(false)}
         onCorrectEndTime={async (newEndIso) => {
           const result = await correctShiftEndTime(newEndIso);
           if (!result.error) showToast('Shift end time updated');
-          return result;
-        }}
-        onReopen={async () => {
-          const result = await reopenLastShift();
-          if (!result.error) showToast('Shift reopened');
           return result;
         }}
       />
