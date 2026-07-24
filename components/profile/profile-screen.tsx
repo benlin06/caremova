@@ -40,11 +40,12 @@ export function ProfileScreen() {
   const surface = useThemeColor({}, 'surface');
   const border = useThemeColor({}, 'border');
 
-  const { user, patient, patients, switchPatient, refetchPatients } = usePatientContext();
+  const { user, patient, patients, archivedPatients, switchPatient, refetchPatients } = usePatientContext();
   const { invites, refetch: refetchInvites } = useMyInvites(user.id);
   const { hasActiveShift, refetch: refetchActiveShift } = useMyActiveShift(patient.id, user.id);
   const [createPatientVisible, setCreatePatientVisible] = useState(false);
   const [switchTarget, setSwitchTarget] = useState<{ patientId: string; name: string } | null>(null);
+  const [signOutConfirmVisible, setSignOutConfirmVisible] = useState(false);
 
   // The tab bar keeps every screen mounted (see the identical note in
   // patient-profile-screen.tsx), so without this, a fresh invite arriving
@@ -152,6 +153,35 @@ export function ProfileScreen() {
         )}
       </View>
 
+      {archivedPatients.length > 0 && (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: muted }]}>Archived Patients</Text>
+          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+            {archivedPatients.map((entry, i) => (
+              <Pressable
+                key={entry.patientId}
+                onPress={() =>
+                  router.push({
+                    pathname: '/archived-patient',
+                    params: { id: entry.patientId, name: entry.patient.name },
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.row,
+                  i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                  pressed && styles.dim,
+                ]}>
+                <View style={styles.rowLeft}>
+                  <IconSymbol name="person.fill" size={20} color={muted} />
+                  <Text style={[styles.rowLabel, { color: text }]}>{entry.patient.name}</Text>
+                </View>
+                <IconSymbol name="chevron.right" size={18} color={muted} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
+
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: muted }]}>Settings</Text>
         <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
@@ -175,7 +205,16 @@ export function ProfileScreen() {
       </View>
 
       <Pressable
-        onPress={() => supabase.auth.signOut()}
+        onPress={() => {
+          // Signing out from under a running shift wouldn't end it — warn
+          // first rather than sign out silently, same reasoning as the
+          // mid-shift patient-switch warning above.
+          if (hasActiveShift) {
+            setSignOutConfirmVisible(true);
+            return;
+          }
+          supabase.auth.signOut();
+        }}
         style={({ pressed }) => [styles.signOutButton, { borderColor: accent }, pressed && styles.dim]}>
         <Text style={[styles.signOutText, { color: accent }]}>Sign Out</Text>
       </Pressable>
@@ -210,6 +249,19 @@ export function ProfileScreen() {
           if (!switchTarget) return;
           switchPatient(switchTarget.patientId);
           setSwitchTarget(null);
+        }}
+      />
+      <ConfirmDialog
+        visible={signOutConfirmVisible}
+        title="Sign out with an active shift?"
+        message={`Your shift for ${patient.name} keeps running in the background — signing out doesn't end it. End the shift from the Shift tab first if you don't want it left running.`}
+        confirmLabel="Sign Out"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setSignOutConfirmVisible(false)}
+        onConfirm={() => {
+          setSignOutConfirmVisible(false);
+          supabase.auth.signOut();
         }}
       />
     </View>

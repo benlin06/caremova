@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import type { MyPatientMembership } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { supabase } from '@/lib/supabase';
 
 type CreatePatientScreenProps = {
   onCreated: () => void;
+  archivedPatients?: MyPatientMembership[];
 };
 
-export function CreatePatientScreen({ onCreated }: CreatePatientScreenProps) {
+export function CreatePatientScreen({ onCreated, archivedPatients = [] }: CreatePatientScreenProps) {
+  const router = useRouter();
   const [name, setName] = useState('');
   const [dob, setDob] = useState('');
   const [primaryConditions, setPrimaryConditions] = useState('');
@@ -46,7 +50,33 @@ export function CreatePatientScreen({ onCreated }: CreatePatientScreenProps) {
 
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {archivedPatients.length > 0 && (
+          <View style={styles.archivedSection}>
+            <Text style={[styles.archivedTitle, { color: muted }]}>Archived Patients</Text>
+            <View style={[styles.archivedCard, { backgroundColor: surface, borderColor: border }]}>
+              {archivedPatients.map((entry, i) => (
+                <Pressable
+                  key={entry.patientId}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/archived-patient',
+                      params: { id: entry.patientId, name: entry.patient.name },
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.archivedRow,
+                    i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                    pressed && styles.dim,
+                  ]}>
+                  <Text style={[styles.archivedRowLabel, { color: text }]}>{entry.patient.name}</Text>
+                  <Text style={[styles.archivedRowMeta, { color: muted }]}>View</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
         <Text style={[styles.title, { color: text }]}>Create a patient</Text>
         <Text style={[styles.subtitle, { color: muted }]}>
           You&apos;re not on a care team yet. Create a patient to get started — you&apos;ll be
@@ -108,7 +138,7 @@ export function CreatePatientScreen({ onCreated }: CreatePatientScreenProps) {
           style={({ pressed }) => [styles.signOut, pressed && styles.dim]}>
           <Text style={[styles.signOutText, { color: muted }]}>Sign Out</Text>
         </Pressable>
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -120,6 +150,35 @@ const styles = StyleSheet.create({
   content: {
     padding: 24,
     gap: 12,
+  },
+  archivedSection: {
+    gap: 8,
+    marginBottom: 12,
+  },
+  archivedTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  archivedCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 4,
+  },
+  archivedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  archivedRowLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  archivedRowMeta: {
+    fontSize: 14,
   },
   title: {
     fontSize: 20,

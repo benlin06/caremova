@@ -1,9 +1,10 @@
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PasswordInput } from '@/components/ui/password-input';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
@@ -115,21 +116,21 @@ export default function ResetPasswordScreen() {
         ) : (
           <>
             <Text style={styles.subtitle}>Set a new password</Text>
-            <TextInput
+            <PasswordInput
               style={styles.input}
+              iconColor="#8a8a8e"
               placeholder="New password"
               placeholderTextColor="#8a8a8e"
               autoComplete="new-password"
-              secureTextEntry
               value={password}
               onChangeText={setPassword}
             />
-            <TextInput
+            <PasswordInput
               style={styles.input}
+              iconColor="#8a8a8e"
               placeholder="Confirm new password"
               placeholderTextColor="#8a8a8e"
               autoComplete="new-password"
-              secureTextEntry
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               onSubmitEditing={handleSubmit}

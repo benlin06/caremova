@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Keyboard,
@@ -14,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DateField } from '@/components/ui/date-field';
+import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { Toast } from '@/components/ui/toast';
 import { useThemeColor } from '@/hooks/use-theme-color';
@@ -29,18 +31,16 @@ function initials(name: string) {
     .join('');
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// Account settings (Part A #8): editable profile (name, phone, date of
-// birth), email change with Supabase's standard re-verification, a direct
-// in-app password change (current + new password, via changePassword in
-// use-app-user.ts), and — for the locked-out-and-can't-sign-in case that
-// direct change can't help with — the same resetPasswordForEmail()-then-
-// app/reset-password.tsx email flow as the sign-in screen's "Forgot
-// password?". Profile picture upload isn't built yet — shown as a
-// clearly-labeled "coming soon" row rather than a half-working uploader.
+// Account settings: editable profile (name, phone, date of birth), plus
+// tappable rows into Change Email and Change Password (each its own
+// sub-screen — components/profile/change-email-screen.tsx and
+// change-password-screen.tsx — same pattern as Appearance/Notifications,
+// rather than every field crammed inline on this one screen). Profile
+// picture upload isn't built yet — shown as a clearly-labeled "coming soon"
+// row rather than a half-working uploader.
 export function AccountScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -50,7 +50,7 @@ export function AccountScreen() {
   const accentSoft = useThemeColor({}, 'accentSoft');
   const danger = useThemeColor({}, 'danger');
 
-  const { user, updateProfile, updateEmail, sendPasswordReset, changePassword } = usePatientContext();
+  const { user, updateProfile } = usePatientContext();
   const { message, action, showToast } = useToast();
 
   const [name, setName] = useState(user.name);
@@ -58,18 +58,6 @@ export function AccountScreen() {
   const [dob, setDob] = useState<string | null>(user.dob);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
-
-  const [email, setEmail] = useState(user.email);
-  const [savingEmail, setSavingEmail] = useState(false);
-  const [emailError, setEmailError] = useState<string | null>(null);
-
-  const [sendingReset, setSendingReset] = useState(false);
-
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   // Keeps fields in sync if the underlying user changes from elsewhere
   // (e.g. a save here, or the email-change confirmation landing later and
@@ -79,9 +67,6 @@ export function AccountScreen() {
     setPhone(user.phone ?? '');
     setDob(user.dob);
   }, [user.name, user.phone, user.dob]);
-  useEffect(() => {
-    setEmail(user.email);
-  }, [user.email]);
 
   const trimmedName = name.trim();
   const trimmedPhone = phone.trim();
@@ -102,63 +87,6 @@ export function AccountScreen() {
     showToast('Profile updated');
   };
 
-  const trimmedEmail = email.trim();
-  const emailDirty = trimmedEmail.length > 0 && trimmedEmail !== user.email;
-
-  const handleSaveEmail = async () => {
-    if (!emailDirty) return;
-    if (!EMAIL_RE.test(trimmedEmail)) {
-      setEmailError('Enter a valid email address.');
-      return;
-    }
-    setSavingEmail(true);
-    setEmailError(null);
-    const result = await updateEmail(trimmedEmail);
-    setSavingEmail(false);
-    if (result.error) {
-      setEmailError(result.error);
-      return;
-    }
-    showToast('Check your inbox to confirm your new email');
-  };
-
-  const handleSendReset = async () => {
-    setSendingReset(true);
-    const result = await sendPasswordReset();
-    setSendingReset(false);
-    if (result.error) {
-      showToast(result.error);
-      return;
-    }
-    showToast(`Reset link sent to ${user.email}`);
-  };
-
-  const passwordChangeDirty = currentPassword.length > 0 && newPassword.length > 0;
-
-  const handleChangePassword = async () => {
-    if (!passwordChangeDirty) return;
-    if (newPassword.length < 6) {
-      setPasswordError('New password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPasswordError("New passwords don't match.");
-      return;
-    }
-    setChangingPassword(true);
-    setPasswordError(null);
-    const result = await changePassword(currentPassword, newPassword);
-    setChangingPassword(false);
-    if (result.error) {
-      setPasswordError(result.error);
-      return;
-    }
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmNewPassword('');
-    showToast('Password updated');
-  };
-
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Account" />
@@ -169,7 +97,14 @@ export function AccountScreen() {
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-        <Pressable onPress={Keyboard.dismiss}>
+        {/* flexGrow: 1 (styles.fill) is what makes this cover the whole
+            scrollable area, including any blank space below the last
+            section — without it, this Pressable only sizes to its content,
+            so a tap in that leftover space (very possible for this screen's
+            varying content length, e.g. once Change Email/Password moved
+            out to their own screens shortened it) landed on nothing and the
+            keyboard stayed up. */}
+        <Pressable style={styles.fill} onPress={Keyboard.dismiss}>
         <View style={styles.identity}>
           <View style={[styles.avatar, { backgroundColor: accentSoft }]}>
             <Text style={[styles.initials, { color: accent }]}>{initials(user.name)}</Text>
@@ -219,103 +154,25 @@ export function AccountScreen() {
         </Pressable>
 
         <View style={styles.section}>
-          <Text style={[styles.label, { color: muted }]}>Email</Text>
-          <TextInput
-            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@example.com"
-            placeholderTextColor={muted}
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            editable={!savingEmail}
-          />
-          <Text style={[styles.helperText, { color: muted }]}>
-            Changing this sends a confirmation link to the new address — nothing changes until you click it.
-          </Text>
-          {emailError && <Text style={[styles.error, { color: danger }]}>{emailError}</Text>}
-          <Pressable
-            onPress={handleSaveEmail}
-            disabled={!emailDirty || savingEmail}
-            style={({ pressed }) => [
-              styles.saveButton,
-              { backgroundColor: accent },
-              (pressed || !emailDirty || savingEmail) && styles.dim,
-            ]}>
-            {savingEmail ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveButtonText}>Change Email</Text>}
-          </Pressable>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={[styles.label, { color: muted }]}>Change Password</Text>
-          <TextInput
-            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-            value={currentPassword}
-            onChangeText={setCurrentPassword}
-            placeholder="Current password"
-            placeholderTextColor={muted}
-            autoComplete="current-password"
-            secureTextEntry
-            editable={!changingPassword}
-          />
-          <TextInput
-            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-            value={newPassword}
-            onChangeText={setNewPassword}
-            placeholder="New password"
-            placeholderTextColor={muted}
-            autoComplete="new-password"
-            secureTextEntry
-            editable={!changingPassword}
-          />
-          <TextInput
-            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-            value={confirmNewPassword}
-            onChangeText={setConfirmNewPassword}
-            placeholder="Confirm new password"
-            placeholderTextColor={muted}
-            autoComplete="new-password"
-            secureTextEntry
-            editable={!changingPassword}
-          />
-          {passwordError && <Text style={[styles.error, { color: danger }]}>{passwordError}</Text>}
-          <Pressable
-            onPress={handleChangePassword}
-            disabled={!passwordChangeDirty || changingPassword}
-            style={({ pressed }) => [
-              styles.saveButton,
-              { backgroundColor: accent },
-              (pressed || !passwordChangeDirty || changingPassword) && styles.dim,
-            ]}>
-            {changingPassword ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.saveButtonText}>Change Password</Text>
-            )}
-          </Pressable>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={[styles.label, { color: muted }]}>Locked Out?</Text>
-          <Text style={[styles.helperText, { color: muted }]}>
-            If you can&apos;t sign in to change your password directly, request a reset link by email
-            instead.
-          </Text>
-          <Pressable
-            onPress={handleSendReset}
-            disabled={sendingReset}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              { borderColor: accent },
-              (pressed || sendingReset) && styles.dim,
-            ]}>
-            {sendingReset ? (
-              <ActivityIndicator color={accent} />
-            ) : (
-              <Text style={[styles.secondaryButtonText, { color: accent }]}>Send Password Reset Email</Text>
-            )}
-          </Pressable>
+          <Text style={[styles.label, { color: muted }]}>Security</Text>
+          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+            <Pressable
+              onPress={() => router.push('/settings-change-email')}
+              style={({ pressed }) => [styles.row, pressed && styles.dim]}>
+              <Text style={[styles.rowLabel, { color: text }]}>Change Email</Text>
+              <IconSymbol name="chevron.right" size={18} color={muted} />
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/settings-change-password')}
+              style={({ pressed }) => [
+                styles.row,
+                { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                pressed && styles.dim,
+              ]}>
+              <Text style={[styles.rowLabel, { color: text }]}>Change Password</Text>
+              <IconSymbol name="chevron.right" size={18} color={muted} />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.section}>
@@ -339,7 +196,11 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
+  fill: {
+    flexGrow: 1,
+  },
   content: {
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 8,
     gap: 24,
@@ -374,10 +235,6 @@ const styles = StyleSheet.create({
     padding: 14,
     fontSize: 15,
   },
-  helperText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   error: {
     fontSize: 14,
   },
@@ -394,15 +251,21 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  secondaryButton: {
-    borderWidth: 2,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
+  card: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 4,
   },
-  secondaryButtonText: {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  rowLabel: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   readonlyRow: {
     borderWidth: StyleSheet.hairlineWidth,

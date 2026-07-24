@@ -34,6 +34,8 @@ const MAPPING = {
   'person.badge.plus': 'person-add',
   'xmark': 'close',
   'moon.fill': 'bedtime',
+  'eye.fill': 'visibility',
+  'eye.slash.fill': 'visibility-off',
 } as IconMapping;
 
 /**

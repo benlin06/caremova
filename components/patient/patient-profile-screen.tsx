@@ -131,6 +131,8 @@ export function PatientProfileScreen() {
   const [deleteVisible, setDeleteVisible] = useState(false);
   const ageSex = formatAgeSex(patient.dob, patient.sex);
   const conditions = parseConditions(patient.primary_conditions);
+  const hasEmergencyContact = !!(patient.emergency_contact_name || patient.emergency_contact_phone);
+  const hasPrimaryDoctor = !!(patient.primary_doctor_name || patient.primary_doctor_phone);
 
   const handleDelete = (entry: ActivityLogEntry) => {
     const { undo } = deleteEntry(entry);
@@ -201,6 +203,39 @@ export function PatientProfileScreen() {
                 </View>
               ))}
             </View>
+          </SectionCard>
+        )}
+
+        {(hasEmergencyContact || hasPrimaryDoctor) && (
+          <SectionCard title="Emergency Contact">
+            {hasEmergencyContact && (
+              <View style={styles.row}>
+                <View style={styles.rowLeft}>
+                  <Text style={[styles.rowTitle, { color: text }]}>
+                    {patient.emergency_contact_name || 'Emergency contact'}
+                  </Text>
+                  {patient.emergency_contact_phone && (
+                    <Text style={[styles.rowMeta, { color: muted }]}>{patient.emergency_contact_phone}</Text>
+                  )}
+                </View>
+              </View>
+            )}
+            {hasPrimaryDoctor && (
+              <View
+                style={[
+                  styles.row,
+                  hasEmergencyContact && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                ]}>
+                <View style={styles.rowLeft}>
+                  <Text style={[styles.rowTitle, { color: text }]}>
+                    {patient.primary_doctor_name || 'Primary doctor'}
+                  </Text>
+                  {patient.primary_doctor_phone && (
+                    <Text style={[styles.rowMeta, { color: muted }]}>{patient.primary_doctor_phone}</Text>
+                  )}
+                </View>
+              </View>
+            )}
           </SectionCard>
         )}
 

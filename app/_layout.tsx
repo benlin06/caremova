@@ -23,6 +23,12 @@ function RootNavigator() {
     <Stack>
       <Stack.Protected guard={!!session}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        {/* Read-only archived-patient view, reachable from Profile /
+            CreatePatientScreen's Archived Patients section. Registered
+            outside (tabs) on purpose — it must stay reachable even for a
+            user with zero active patients, who never mounts PatientProvider's
+            <Tabs> tree at all (see lib/patient-context.tsx). */}
+        <Stack.Screen name="archived-patient" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />

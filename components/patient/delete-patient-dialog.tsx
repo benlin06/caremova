@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useThemeColor } from '@/hooks/use-theme-color';
 
@@ -52,14 +52,21 @@ export function DeletePatientDialog({ visible, patientName, onCancel, onConfirm 
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={deleting ? undefined : onCancel} accessibilityLabel="Dismiss" />
         <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
-          <Text style={[styles.title, { color: danger }]}>Delete {patientName}?</Text>
-          <Text style={[styles.message, { color: muted }]}>
-            {patientName} will be removed from your patient list. Their medications, activity log,
-            shifts, and messages stay intact and stay visible to anyone currently on the care team.
-          </Text>
-          <Text style={[styles.label, { color: muted }]}>
-            Type <Text style={{ fontWeight: '700', color: text }}>{patientName}</Text> to confirm
-          </Text>
+          {/* Tapping anywhere in the card that isn't the input or a button
+              (title, message, label) dismisses the keyboard without closing
+              the dialog — same pattern as bottom-sheet.tsx and
+              account-screen.tsx. Tapping the backdrop (outside the card)
+              still cancels the whole dialog, unchanged. */}
+          <Pressable onPress={Keyboard.dismiss}>
+            <Text style={[styles.title, { color: danger }]}>Delete {patientName}?</Text>
+            <Text style={[styles.message, { color: muted }]}>
+              {patientName} will be removed from your patient list. Their medications, activity log,
+              shifts, and messages stay intact and stay visible to anyone currently on the care team.
+            </Text>
+            <Text style={[styles.label, { color: muted }]}>
+              Type <Text style={{ fontWeight: '700', color: text }}>{patientName}</Text> to confirm
+            </Text>
+          </Pressable>
           <TextInput
             style={[styles.input, { color: text, borderColor: border }]}
             value={typedName}

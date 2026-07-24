@@ -24,6 +24,11 @@ type PatientContextValue = {
   // components/profile/profile-screen.tsx, which only shows a switcher UI
   // when there's actually a choice to make.
   patients: MyPatientMembership[];
+  // Patients this user was (and still is, per patient_membership) an active
+  // team member of, that have since been archived by their
+  // primary_caretaker. Read-only — surfaced via Profile's Archived Patients
+  // section, not part of the active-patient switcher.
+  archivedPatients: MyPatientMembership[];
   switchPatient: (patientId: string) => void;
   // Re-reads the caller's patient_membership rows — needed after leaving a
   // care team, since that patient should immediately drop out of `patients`
@@ -56,6 +61,7 @@ export function PatientProvider({ children }: PropsWithChildren) {
   const {
     patient,
     patients,
+    archivedPatients,
     loading: patientLoading,
     refetch: refetchPatient,
     updatePatient,
@@ -87,7 +93,7 @@ export function PatientProvider({ children }: PropsWithChildren) {
   }
 
   if (!user) {
-    return <CreatePatientScreen onCreated={refetchPatient} />;
+    return <CreatePatientScreen onCreated={refetchPatient} archivedPatients={archivedPatients} />;
   }
 
   if (!patient) {
@@ -104,7 +110,11 @@ export function PatientProvider({ children }: PropsWithChildren) {
         />
       );
     }
-    return <CreatePatientScreen onCreated={refetchPatient} />;
+    // A user with no active patient but at least one archived one (e.g. a
+    // family member whose only patient the primary_caretaker just archived)
+    // still needs a way to reach that archived data, not just "Create a
+    // patient" — CreatePatientScreen shows both.
+    return <CreatePatientScreen onCreated={refetchPatient} archivedPatients={archivedPatients} />;
   }
 
   return (
@@ -119,6 +129,7 @@ export function PatientProvider({ children }: PropsWithChildren) {
         updatePatient,
         deletePatient,
         patients,
+        archivedPatients,
         switchPatient,
         refetchPatients: refetchPatient,
       }}>

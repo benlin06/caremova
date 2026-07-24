@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PasswordInput } from '@/components/ui/password-input';
 import { resetPasswordRedirectUrl } from '@/lib/reset-password-url';
 import { supabase } from '@/lib/supabase';
 
@@ -173,12 +174,12 @@ export default function SignInScreen() {
               value={email}
               onChangeText={setEmail}
             />
-            <TextInput
+            <PasswordInput
               style={styles.input}
+              iconColor="#8a8a8e"
               placeholder="Password"
               placeholderTextColor="#8a8a8e"
               autoComplete={mode === 'signIn' ? 'password' : 'new-password'}
-              secureTextEntry
               value={password}
               onChangeText={setPassword}
             />

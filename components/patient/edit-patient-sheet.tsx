@@ -27,6 +27,10 @@ export function EditPatientSheet({ visible, patient, onClose, onSave }: EditPati
   const [sex, setSex] = useState<string | null>(patient.sex);
   const [conditions, setConditions] = useState<string[]>(() => parseConditions(patient.primary_conditions));
   const [newCondition, setNewCondition] = useState('');
+  const [emergencyContactName, setEmergencyContactName] = useState(patient.emergency_contact_name ?? '');
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState(patient.emergency_contact_phone ?? '');
+  const [primaryDoctorName, setPrimaryDoctorName] = useState(patient.primary_doctor_name ?? '');
+  const [primaryDoctorPhone, setPrimaryDoctorPhone] = useState(patient.primary_doctor_phone ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -44,6 +48,10 @@ export function EditPatientSheet({ visible, patient, onClose, onSave }: EditPati
       setSex(patient.sex);
       setConditions(parseConditions(patient.primary_conditions));
       setNewCondition('');
+      setEmergencyContactName(patient.emergency_contact_name ?? '');
+      setEmergencyContactPhone(patient.emergency_contact_phone ?? '');
+      setPrimaryDoctorName(patient.primary_doctor_name ?? '');
+      setPrimaryDoctorPhone(patient.primary_doctor_phone ?? '');
       setErrorMessage(null);
     }
   }, [visible, patient]);
@@ -72,6 +80,10 @@ export function EditPatientSheet({ visible, patient, onClose, onSave }: EditPati
       dob,
       sex,
       primary_conditions: serializeConditions(conditions),
+      emergency_contact_name: emergencyContactName.trim() || null,
+      emergency_contact_phone: emergencyContactPhone.trim() || null,
+      primary_doctor_name: primaryDoctorName.trim() || null,
+      primary_doctor_phone: primaryDoctorPhone.trim() || null,
     });
     setSubmitting(false);
     if (error) {
@@ -146,6 +158,48 @@ export function EditPatientSheet({ visible, patient, onClose, onSave }: EditPati
               <Text style={styles.addButtonText}>+</Text>
             </Pressable>
           </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.label, { color: muted }]}>Emergency Contact</Text>
+          <TextInput
+            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+            placeholder="Name"
+            placeholderTextColor={muted}
+            value={emergencyContactName}
+            onChangeText={setEmergencyContactName}
+            editable={!submitting}
+          />
+          <TextInput
+            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+            placeholder="Phone"
+            placeholderTextColor={muted}
+            keyboardType="phone-pad"
+            value={emergencyContactPhone}
+            onChangeText={setEmergencyContactPhone}
+            editable={!submitting}
+          />
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.label, { color: muted }]}>Primary Doctor</Text>
+          <TextInput
+            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+            placeholder="Name"
+            placeholderTextColor={muted}
+            value={primaryDoctorName}
+            onChangeText={setPrimaryDoctorName}
+            editable={!submitting}
+          />
+          <TextInput
+            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+            placeholder="Phone"
+            placeholderTextColor={muted}
+            keyboardType="phone-pad"
+            value={primaryDoctorPhone}
+            onChangeText={setPrimaryDoctorPhone}
+            editable={!submitting}
+          />
         </View>
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}

@@ -58,6 +58,8 @@ export default function TabsLayout() {
         <Tabs.Screen name="settings-appearance" options={{ href: null }} />
         <Tabs.Screen name="settings-notifications" options={{ href: null }} />
         <Tabs.Screen name="settings-account" options={{ href: null }} />
+        <Tabs.Screen name="settings-change-email" options={{ href: null }} />
+        <Tabs.Screen name="settings-change-password" options={{ href: null }} />
         <Tabs.Screen name="invites" options={{ href: null }} />
       </Tabs>
     </PatientProvider>
