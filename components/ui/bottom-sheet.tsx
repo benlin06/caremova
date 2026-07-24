@@ -17,12 +17,18 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 type BottomSheetProps = PropsWithChildren<{
   visible: boolean;
   onClose: () => void;
+  // The keyboard-dismiss bar above the sheet content is redundant wherever
+  // tapping the content already dismisses the keyboard (every field fits on
+  // screen at once) — see add-medication-sheet.tsx, which turns it off for
+  // exactly that reason. Defaults on for longer forms where scrolling to an
+  // empty area to dismiss isn't always convenient.
+  showKeyboardDoneBar?: boolean;
 }>;
 
 // A modal-based bottom sheet, not a full-screen navigation push — used for
 // every logging action so the caretaker never loses the handoff context
 // they landed on.
-export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, children, showKeyboardDoneBar = true }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const background = useThemeColor({}, 'background');
   const border = useThemeColor({}, 'border');
@@ -53,7 +59,7 @@ export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
             { backgroundColor: background, borderColor: border, paddingBottom: insets.bottom + 20 },
           ]}>
           <View style={[styles.grabber, { backgroundColor: border }]} />
-          {keyboardVisible && (
+          {showKeyboardDoneBar && keyboardVisible && (
             <View style={[styles.doneBar, { borderBottomColor: border }]}>
               <Pressable onPress={Keyboard.dismiss} hitSlop={8}>
                 <Text style={[styles.doneText, { color: accent }]}>Done</Text>

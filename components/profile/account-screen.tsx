@@ -196,18 +196,26 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
+  // The actual spacing between sections (Display Name, Phone, Date of
+  // Birth, Save Profile, Security, ...) has to live here, not on `content`
+  // below: contentContainerStyle's `gap` only has an effect between direct
+  // children of the ScrollView, and `fill` (wrapping everything so a tap
+  // anywhere below the last section still dismisses the keyboard — see the
+  // comment above the Pressable that uses this style) is that ScrollView's
+  // only direct child. A `gap` on `content` alone was a no-op, which is why
+  // this screen still looked squished after the scroll fix.
   fill: {
     flexGrow: 1,
+    gap: 28,
   },
   content: {
     flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 8,
-    gap: 24,
   },
   identity: {
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 12,
   },
   avatar: {
     width: 72,

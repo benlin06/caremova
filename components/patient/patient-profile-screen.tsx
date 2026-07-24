@@ -7,6 +7,7 @@ import { LogEntryDetailSheet } from '@/components/logs/log-entry-detail-sheet';
 import { LogEntryRow } from '@/components/logs/log-entry-row';
 import { AddMedicationSheet } from '@/components/shift/add-medication-sheet';
 import { EditMedicationSheet } from '@/components/shift/edit-medication-sheet';
+import { CollapsibleContactRow } from '@/components/patient/collapsible-contact-row';
 import { DeletePatientDialog } from '@/components/patient/delete-patient-dialog';
 import { EditPatientSheet } from '@/components/patient/edit-patient-sheet';
 import { InviteSheet } from '@/components/patient/invite-sheet';
@@ -209,32 +210,19 @@ export function PatientProfileScreen() {
         {(hasEmergencyContact || hasPrimaryDoctor) && (
           <SectionCard title="Emergency Contact">
             {hasEmergencyContact && (
-              <View style={styles.row}>
-                <View style={styles.rowLeft}>
-                  <Text style={[styles.rowTitle, { color: text }]}>
-                    {patient.emergency_contact_name || 'Emergency contact'}
-                  </Text>
-                  {patient.emergency_contact_phone && (
-                    <Text style={[styles.rowMeta, { color: muted }]}>{patient.emergency_contact_phone}</Text>
-                  )}
-                </View>
-              </View>
+              <CollapsibleContactRow
+                name={patient.emergency_contact_name}
+                phone={patient.emergency_contact_phone}
+                fallbackLabel="Emergency contact"
+              />
             )}
             {hasPrimaryDoctor && (
-              <View
-                style={[
-                  styles.row,
-                  hasEmergencyContact && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
-                ]}>
-                <View style={styles.rowLeft}>
-                  <Text style={[styles.rowTitle, { color: text }]}>
-                    {patient.primary_doctor_name || 'Primary doctor'}
-                  </Text>
-                  {patient.primary_doctor_phone && (
-                    <Text style={[styles.rowMeta, { color: muted }]}>{patient.primary_doctor_phone}</Text>
-                  )}
-                </View>
-              </View>
+              <CollapsibleContactRow
+                name={patient.primary_doctor_name}
+                phone={patient.primary_doctor_phone}
+                fallbackLabel="Primary doctor"
+                bordered={hasEmergencyContact}
+              />
             )}
           </SectionCard>
         )}

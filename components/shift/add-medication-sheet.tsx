@@ -68,7 +68,7 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} showKeyboardDoneBar={false}>
       <View style={styles.content}>
         <Text style={[styles.title, { color: text }]}>Add Medication</Text>
 

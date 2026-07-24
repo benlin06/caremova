@@ -14,6 +14,13 @@ export type Patient = {
   emergency_contact_phone: string | null;
   primary_doctor_name: string | null;
   primary_doctor_phone: string | null;
+  // Who archived this patient (see deletePatient below and
+  // 20260724020000_patient_unarchive.sql) — only set while status is
+  // 'archived'. Drives the Unarchive button on archived-patient-screen.tsx,
+  // which is restricted to whoever this is, not just the current
+  // primary_caretaker (that role can move on via transferPrimaryCaretaker
+  // after the archive happened).
+  archived_by: string | null;
 };
 
 export type PatientEditableFields = {
@@ -42,7 +49,7 @@ function activePatientStorageKey(userId: string) {
 }
 
 const PATIENT_COLUMNS =
-  'id, name, dob, photo_url, primary_conditions, sex, emergency_contact_name, emergency_contact_phone, primary_doctor_name, primary_doctor_phone';
+  'id, name, dob, photo_url, primary_conditions, sex, emergency_contact_name, emergency_contact_phone, primary_doctor_name, primary_doctor_phone, archived_by';
 
 // Every active patient_membership row for the signed-in user, plus which one
 // is "active" for this app session — persisted so it survives a reload —
@@ -183,11 +190,18 @@ export function useMyPatients(userId: string | null) {
   // etc.) is unaffected, and the patient reappears in `archivedPatients`
   // for anyone who was on the team — that's the whole point.
   const deletePatient = useCallback(async () => {
-    if (!active) return { error: 'Not ready yet' };
-    const { error } = await supabase.from('patient').update({ status: 'archived' }).eq('id', active.patientId);
+    if (!active || !userId) return { error: 'Not ready yet' };
+    // archived_by records who did this, independent of who's
+    // primary_caretaker later — see the Patient.archived_by comment above
+    // and 20260724020000_patient_unarchive.sql's unarchive_patient(), which
+    // is restricted to this exact value.
+    const { error } = await supabase
+      .from('patient')
+      .update({ status: 'archived', archived_by: userId })
+      .eq('id', active.patientId);
     if (error) return { error: error.message };
     return { error: null };
-  }, [active]);
+  }, [active, userId]);
 
   return {
     patients,

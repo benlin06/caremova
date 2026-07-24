@@ -1,10 +1,13 @@
-import { useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LogEntryRow } from '@/components/logs/log-entry-row';
+import { CollapsibleContactRow } from '@/components/patient/collapsible-contact-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { useActivityLog } from '@/hooks/use-activity-log';
+import { useAppUser } from '@/hooks/use-app-user';
 import { useCareTeam } from '@/hooks/use-care-team';
 import { useMedications } from '@/hooks/use-medications';
 import { usePatientById } from '@/hooks/use-patient';
@@ -12,6 +15,7 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 import { parseConditions } from '@/lib/conditions';
 import { computeAge, formatDob } from '@/lib/format-time';
 import { ROLE_LABEL } from '@/lib/roles';
+import { supabase } from '@/lib/supabase';
 
 function initials(name: string) {
   return name
@@ -55,6 +59,7 @@ function SectionCard({ title, children }: { title: string; children: React.React
 export function ArchivedPatientScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
   const patientId = typeof id === 'string' ? id : null;
+  const router = useRouter();
 
   const insets = useSafeAreaInsets();
   const background = useThemeColor({}, 'background');
@@ -65,17 +70,42 @@ export function ArchivedPatientScreen() {
   const accentSoft = useThemeColor({}, 'accentSoft');
   const warningSoft = useThemeColor({}, 'warningSoft');
   const warning = useThemeColor({}, 'warning');
+  const danger = useThemeColor({}, 'danger');
 
+  const { user } = useAppUser();
   const { patient, loading: patientLoading, error: patientError } = usePatientById(patientId);
   const { medications, loading: medsLoading } = useMedications(patientId);
   const { members, loading: teamLoading } = useCareTeam(patientId);
   const { entries: logEntries, loading: logsLoading } = useActivityLog(patientId);
+  const [unarchiving, setUnarchiving] = useState(false);
+  const [unarchiveError, setUnarchiveError] = useState<string | null>(null);
 
   const displayName = patient?.name ?? name ?? 'Patient';
   const ageSex = patient ? formatAgeSex(patient.dob, patient.sex) : null;
   const conditions = patient ? parseConditions(patient.primary_conditions) : [];
   const hasEmergencyContact = !!(patient?.emergency_contact_name || patient?.emergency_contact_phone);
   const hasPrimaryDoctor = !!(patient?.primary_doctor_name || patient?.primary_doctor_phone);
+  // Restricted to whoever was primary_caretaker at the moment this patient
+  // was archived (Patient.archived_by), not whoever holds that role now —
+  // see the comment on unarchive_patient() in
+  // 20260724020000_patient_unarchive.sql for why those can differ.
+  const canUnarchive = !!(patient && user && patient.archived_by === user.id);
+
+  const handleUnarchive = async () => {
+    if (!patientId || unarchiving) return;
+    setUnarchiving(true);
+    setUnarchiveError(null);
+    const { error } = await supabase.rpc('unarchive_patient', { p_patient_id: patientId });
+    setUnarchiving(false);
+    if (error) {
+      setUnarchiveError(error.message);
+      return;
+    }
+    // This patient is now active again and belongs back in the tab tree,
+    // which lib/patient-context.tsx (outside this screen entirely) owns —
+    // simplest way there is to leave this stack and let it refetch fresh.
+    router.replace('/');
+  };
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
@@ -97,6 +127,26 @@ export function ArchivedPatientScreen() {
               Archived — read-only. This patient no longer appears in anyone&apos;s active patient list.
             </Text>
           </View>
+
+          {canUnarchive && (
+            <View style={styles.unarchiveSection}>
+              <Pressable
+                onPress={handleUnarchive}
+                disabled={unarchiving}
+                style={({ pressed }) => [
+                  styles.unarchiveButton,
+                  { backgroundColor: accent },
+                  (pressed || unarchiving) && styles.dim,
+                ]}>
+                {unarchiving ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.unarchiveButtonText}>Unarchive Patient</Text>
+                )}
+              </Pressable>
+              {unarchiveError && <Text style={[styles.unarchiveError, { color: danger }]}>{unarchiveError}</Text>}
+            </View>
+          )}
 
           <View style={styles.header}>
             <View style={styles.headerIdentity}>
@@ -121,32 +171,19 @@ export function ArchivedPatientScreen() {
           {(hasEmergencyContact || hasPrimaryDoctor) && (
             <SectionCard title="Emergency Contact">
               {hasEmergencyContact && (
-                <View style={styles.row}>
-                  <View style={styles.rowLeft}>
-                    <Text style={[styles.rowTitle, { color: text }]}>
-                      {patient.emergency_contact_name || 'Emergency contact'}
-                    </Text>
-                    {patient.emergency_contact_phone && (
-                      <Text style={[styles.rowMeta, { color: muted }]}>{patient.emergency_contact_phone}</Text>
-                    )}
-                  </View>
-                </View>
+                <CollapsibleContactRow
+                  name={patient.emergency_contact_name}
+                  phone={patient.emergency_contact_phone}
+                  fallbackLabel="Emergency contact"
+                />
               )}
               {hasPrimaryDoctor && (
-                <View
-                  style={[
-                    styles.row,
-                    hasEmergencyContact && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
-                  ]}>
-                  <View style={styles.rowLeft}>
-                    <Text style={[styles.rowTitle, { color: text }]}>
-                      {patient.primary_doctor_name || 'Primary doctor'}
-                    </Text>
-                    {patient.primary_doctor_phone && (
-                      <Text style={[styles.rowMeta, { color: muted }]}>{patient.primary_doctor_phone}</Text>
-                    )}
-                  </View>
-                </View>
+                <CollapsibleContactRow
+                  name={patient.primary_doctor_name}
+                  phone={patient.primary_doctor_phone}
+                  fallbackLabel="Primary doctor"
+                  bordered={hasEmergencyContact}
+                />
               )}
             </SectionCard>
           )}
@@ -235,6 +272,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     lineHeight: 18,
+  },
+  unarchiveSection: {
+    gap: 8,
+  },
+  unarchiveButton: {
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  unarchiveButtonText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  unarchiveError: {
+    fontSize: 13,
+  },
+  dim: {
+    opacity: 0.6,
   },
   header: {
     gap: 2,

@@ -153,32 +153,28 @@ export function ProfileScreen() {
         )}
       </View>
 
+      {/* A tappable row into its own screen (components/profile/archived-patients-screen.tsx),
+          matching the Appearance/Notifications/Account pattern below, rather
+          than a list that grows directly on this page as more patients get
+          archived. */}
       {archivedPatients.length > 0 && (
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: muted }]}>Archived Patients</Text>
-          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
-            {archivedPatients.map((entry, i) => (
-              <Pressable
-                key={entry.patientId}
-                onPress={() =>
-                  router.push({
-                    pathname: '/archived-patient',
-                    params: { id: entry.patientId, name: entry.patient.name },
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.row,
-                  i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
-                  pressed && styles.dim,
-                ]}>
-                <View style={styles.rowLeft}>
-                  <IconSymbol name="person.fill" size={20} color={muted} />
-                  <Text style={[styles.rowLabel, { color: text }]}>{entry.patient.name}</Text>
-                </View>
-                <IconSymbol name="chevron.right" size={18} color={muted} />
-              </Pressable>
-            ))}
-          </View>
+          <Pressable
+            onPress={() => router.push('/settings-archived-patients')}
+            style={({ pressed }) => [
+              styles.card,
+              styles.row,
+              { backgroundColor: surface, borderColor: border },
+              pressed && styles.dim,
+            ]}>
+            <View style={styles.rowLeft}>
+              <IconSymbol name="person.fill" size={20} color={muted} />
+              <Text style={[styles.rowLabel, { color: text }]}>
+                Archived Patients ({archivedPatients.length})
+              </Text>
+            </View>
+            <IconSymbol name="chevron.right" size={18} color={muted} />
+          </Pressable>
         </View>
       )}
 
