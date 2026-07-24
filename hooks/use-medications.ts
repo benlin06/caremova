@@ -16,6 +16,7 @@ export type Medication = {
   scheduleText: string | null;
   frequency: MedicationFrequency;
   days: number[];
+  times: string[];
 };
 
 export type MedicationFields = {
@@ -24,6 +25,7 @@ export type MedicationFields = {
   scheduleText: string | null;
   frequency: MedicationFrequency;
   days: number[];
+  times: string[];
 };
 
 type MedicationRow = {
@@ -41,6 +43,7 @@ function toMedication(row: MedicationRow): Medication {
     scheduleText: row.schedule?.text ?? null,
     frequency: row.schedule?.frequency ?? 'daily',
     days: row.schedule?.days ?? [],
+    times: row.schedule?.times ?? [],
   };
 }
 

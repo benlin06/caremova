@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { MedicationScheduleFields } from '@/components/shift/medication-schedule-fields';
+import { ReminderTimesField } from '@/components/shift/reminder-times-field';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { MedicationFields } from '@/hooks/use-medications';
@@ -19,6 +20,7 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
   const [schedule, setSchedule] = useState('');
   const [frequency, setFrequency] = useState<MedicationFrequency>('daily');
   const [days, setDays] = useState<number[]>([]);
+  const [times, setTimes] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -36,6 +38,7 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
       setSchedule('');
       setFrequency('daily');
       setDays([]);
+      setTimes([]);
       setErrorMessage(null);
     }
   }, [visible]);
@@ -58,6 +61,7 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
       scheduleText: schedule.trim() || null,
       frequency,
       days,
+      times,
     });
     setSubmitting(false);
     if (error) {
@@ -100,6 +104,7 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
           value={schedule}
           onChangeText={setSchedule}
         />
+        <ReminderTimesField times={times} onChange={setTimes} disabled={submitting} />
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
 

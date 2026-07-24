@@ -13,6 +13,7 @@ import { ShiftCorrectionSheet } from '@/components/shift/shift-correction-sheet'
 import { StatusCard } from '@/components/shift/status-card';
 import { TodaysMedicationsCard } from '@/components/shift/todays-medications-card';
 import { Toast } from '@/components/ui/toast';
+import { useFlagPresets } from '@/hooks/use-flag-presets';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
 import { useShiftScreen } from '@/hooks/use-shift-screen';
@@ -59,6 +60,7 @@ export function ShiftScreen() {
   // the Log Medication sheet must share one instance so logging in the
   // sheet updates the card immediately.
   const medications = useTodaysMedications(patient.id);
+  const { presets: flagPresets } = useFlagPresets(patient.id);
   const { message, action, showToast } = useToast();
 
   // The Shift tab stays mounted when navigating away (same as
@@ -122,6 +124,7 @@ export function ShiftScreen() {
           onLogIntake={logIntake}
           onLogStatusCheck={logStatusCheck}
           onRaiseFlag={raiseFlag}
+          flagPresets={flagPresets}
           draftHandoffSummary={draftHandoffSummary}
           onEndShift={endShift}
           onToast={showToast}

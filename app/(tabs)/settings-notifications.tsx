@@ -1,10 +1,5 @@
-import { PlaceholderScreen } from '@/components/profile/placeholder-screen';
+import { NotificationsScreen } from '@/components/profile/notifications-screen';
 
 export default function SettingsNotificationsRoute() {
-  return (
-    <PlaceholderScreen
-      title="Notifications"
-      message="Notification preferences will be available here once push notifications are implemented."
-    />
-  );
+  return <NotificationsScreen />;
 }

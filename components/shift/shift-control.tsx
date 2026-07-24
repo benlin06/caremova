@@ -8,6 +8,7 @@ import { LogIntakeSheet } from '@/components/shift/log-intake-sheet';
 import { LogMedicationSheet } from '@/components/shift/log-medication-sheet';
 import { LogSleepSheet } from '@/components/shift/log-sleep-sheet';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import type { FlagPreset } from '@/hooks/use-flag-presets';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { ActiveShift, CheckInStatus, Severity, SleepSession } from '@/hooks/use-shift-screen';
 import type { MedicationToday } from '@/hooks/use-todays-medications';
@@ -41,6 +42,7 @@ type ShiftControlProps = {
     description: string,
     sourceStatusCheckId?: string
   ) => Promise<{ error: string | null }>;
+  flagPresets: FlagPreset[];
   draftHandoffSummary: () => string;
   onEndShift: (summary: string) => Promise<{ error: string | null }>;
   onToast: (message: string) => void;
@@ -62,6 +64,7 @@ export function ShiftControl({
   onLogIntake,
   onLogStatusCheck,
   onRaiseFlag,
+  flagPresets,
   draftHandoffSummary,
   onEndShift,
   onToast,
@@ -189,6 +192,7 @@ export function ShiftControl({
       />
       <CheckInSheet
         visible={checkInVisible}
+        flagPresets={flagPresets}
         onClose={() => setCheckInVisible(false)}
         onConfirm={async (status, notes) => {
           const statusResult = await onLogStatusCheck(status, notes);

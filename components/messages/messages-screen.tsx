@@ -22,6 +22,9 @@ function MessageRow({ message }: { message: Message }) {
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
+  const accent = useThemeColor({}, 'accent');
+
+  const read = message.readByCount > 0;
 
   return (
     <View style={[styles.row, { borderBottomColor: border }]}>
@@ -30,6 +33,14 @@ function MessageRow({ message }: { message: Message }) {
         <Text style={[styles.time, { color: muted }]}>{formatRelativeShort(message.created_at)}</Text>
       </View>
       <Text style={[styles.body, { color: text }]}>{message.body}</Text>
+      {/* Read receipt on your own outgoing messages only (Part B #5): a
+          double check + count once anyone else has opened the thread since,
+          a single "Sent" check before that. */}
+      {message.isMine && (
+        <Text style={[styles.receipt, { color: read ? accent : muted }]}>
+          {read ? `✓✓ Read by ${message.readByCount}` : '✓ Sent'}
+        </Text>
+      )}
     </View>
   );
 }
@@ -44,15 +55,17 @@ export function MessagesScreen() {
   const accent = useThemeColor({}, 'accent');
 
   const { user, patient } = usePatientContext();
-  const { messages, loading, refetch, sendMessage } = useMessages(patient.id, user.id);
+  const { messages, loading, sendMessage, markRead } = useMessages(patient.id, user.id);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
 
+  // Viewing the thread marks everything in it read (and refetches, so your
+  // own messages' "Read by N" reflects others' receipts too).
   useFocusEffect(
     useCallback(() => {
-      refetch();
-    }, [refetch])
+      markRead();
+    }, [markRead])
   );
 
   const handleSend = async () => {
@@ -157,6 +170,12 @@ const styles = StyleSheet.create({
   body: {
     fontSize: 15,
     lineHeight: 21,
+  },
+  receipt: {
+    fontSize: 12,
+    fontWeight: '600',
+    alignSelf: 'flex-end',
+    marginTop: 2,
   },
   inputRow: {
     flexDirection: 'row',

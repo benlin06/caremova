@@ -6,6 +6,7 @@ import 'react-native-reanimated';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { NotificationPreferencesProvider } from '@/lib/notification-preferences';
 import { ThemePreferenceProvider } from '@/lib/theme-preference-context';
 
 function RootNavigator() {
@@ -57,7 +58,9 @@ function AppShell() {
 export default function RootLayout() {
   return (
     <ThemePreferenceProvider>
-      <AppShell />
+      <NotificationPreferencesProvider>
+        <AppShell />
+      </NotificationPreferencesProvider>
     </ThemePreferenceProvider>
   );
 }

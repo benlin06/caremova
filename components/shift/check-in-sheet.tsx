@@ -5,17 +5,19 @@ import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { PillSelect } from '@/components/ui/pill-select';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import type { FlagPreset } from '@/hooks/use-flag-presets';
 import type { CheckInStatus } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { getStatusColor } from '@/lib/status';
 
 type CheckInSheetProps = {
   visible: boolean;
+  flagPresets: FlagPreset[];
   onClose: () => void;
   onConfirm: (status: CheckInStatus, notes: string) => Promise<{ error: string | null }>;
 };
 
-export function CheckInSheet({ visible, onClose, onConfirm }: CheckInSheetProps) {
+export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: CheckInSheetProps) {
   const [status, setStatus] = useState<CheckInStatus | null>(null);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -76,6 +78,41 @@ export function CheckInSheet({ visible, onClose, onConfirm }: CheckInSheetProps)
           />
         </View>
 
+        {/* Patient-specific quick flags (Part B #6): tap to pre-fill the
+            description below. On a Concerning/Urgent check-in this becomes
+            the raised flag's description; it never replaces the free-text
+            field, which stays editable. */}
+        {flagPresets.length > 0 && (
+          <View style={styles.section}>
+            <Text style={[styles.label, { color: muted }]}>Quick flags</Text>
+            <View style={styles.presetRow}>
+              {flagPresets.map((preset) => {
+                const active = notes === preset.description;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    onPress={() => setNotes(active ? '' : preset.description)}
+                    disabled={submitting}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.presetChip,
+                      {
+                        backgroundColor: active ? accent : surface,
+                        borderColor: active ? accent : border,
+                      },
+                      (pressed || submitting) && styles.dim,
+                    ]}>
+                    <Text style={[styles.presetChipText, { color: active ? '#fff' : text }]}>
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
         <TextInput
           style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
           placeholder="Notes (optional)"
@@ -83,6 +120,7 @@ export function CheckInSheet({ visible, onClose, onConfirm }: CheckInSheetProps)
           value={notes}
           onChangeText={setNotes}
           editable={!submitting}
+          multiline
         />
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
@@ -134,6 +172,21 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     fontSize: 15,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  presetChip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  presetChipText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   error: {
     fontSize: 14,

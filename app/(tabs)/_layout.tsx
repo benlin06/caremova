@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 
+import { NotificationSync } from '@/components/notification-sync';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { PatientProvider } from '@/lib/patient-context';
@@ -12,6 +13,7 @@ export default function TabsLayout() {
 
   return (
     <PatientProvider>
+      <NotificationSync />
       <Tabs
         // Default is 'firstRoute', which would always send the Logs/Settings
         // back button to the Shift tab regardless of where the user came

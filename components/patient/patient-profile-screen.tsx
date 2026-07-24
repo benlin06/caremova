@@ -9,6 +9,7 @@ import { AddMedicationSheet } from '@/components/shift/add-medication-sheet';
 import { EditMedicationSheet } from '@/components/shift/edit-medication-sheet';
 import { CollapsibleContactRow } from '@/components/patient/collapsible-contact-row';
 import { DeletePatientDialog } from '@/components/patient/delete-patient-dialog';
+import { FlagPresetSheet } from '@/components/patient/flag-preset-sheet';
 import { EditPatientSheet } from '@/components/patient/edit-patient-sheet';
 import { InviteSheet } from '@/components/patient/invite-sheet';
 import { TransferPrimarySheet } from '@/components/patient/transfer-primary-sheet';
@@ -17,6 +18,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Toast } from '@/components/ui/toast';
 import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
 import { useCareTeam } from '@/hooks/use-care-team';
+import { useFlagPresets } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
@@ -98,6 +100,13 @@ export function PatientProfileScreen() {
   } = useCareTeam(patient.id);
   const { role: myRole, refetch: refetchMyRole } = useMyRole(patient.id);
   const canInvite = myRole === 'primary_caretaker' || myRole === 'family_admin';
+  const isPrimary = myRole === 'primary_caretaker';
+  const {
+    presets: flagPresets,
+    loading: presetsLoading,
+    addPreset,
+    deletePreset,
+  } = useFlagPresets(patient.id);
   const { invites, sendInvite, cancelInvite } = useInvites(patient.id, canInvite ? user.id : null);
   const {
     entries: logEntries,
@@ -130,6 +139,7 @@ export function PatientProfileScreen() {
   const [leavingTeam, setLeavingTeam] = useState(false);
   const [transferVisible, setTransferVisible] = useState(false);
   const [deleteVisible, setDeleteVisible] = useState(false);
+  const [presetSheetVisible, setPresetSheetVisible] = useState(false);
   const ageSex = formatAgeSex(patient.dob, patient.sex);
   const conditions = parseConditions(patient.primary_conditions);
   const hasEmergencyContact = !!(patient.emergency_contact_name || patient.emergency_contact_phone);
@@ -258,6 +268,51 @@ export function PatientProfileScreen() {
           )}
         </SectionCard>
 
+        {/* Flag presets are patient config, so managed here and only by the
+            primary_caretaker (writes are primary-only in RLS). They surface
+            as quick-tap prefills in the Check In flow (Part B #6). */}
+        {isPrimary && (
+          <SectionCard
+            title="Flag Presets"
+            headerRight={
+              <Pressable onPress={() => setPresetSheetVisible(true)} hitSlop={8}>
+                <Text style={[styles.addLink, { color: accent }]}>+ Add</Text>
+              </Pressable>
+            }>
+            {presetsLoading ? (
+              <ActivityIndicator />
+            ) : flagPresets.length === 0 ? (
+              <Text style={[styles.bodyText, { color: muted }]}>
+                No presets yet. Add quick flags like “Fall risk” for faster check-ins.
+              </Text>
+            ) : (
+              flagPresets.map((preset, i) => (
+                <View
+                  key={preset.id}
+                  style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
+                  <View style={styles.rowLeft}>
+                    <Text style={[styles.rowTitle, { color: text }]}>{preset.label}</Text>
+                    {preset.description !== preset.label && (
+                      <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>
+                        {preset.description}
+                      </Text>
+                    )}
+                  </View>
+                  <Pressable
+                    onPress={async () => {
+                      const result = await deletePreset(preset.id);
+                      if (!result.error) showToast(`Removed “${preset.label}”`);
+                      else showToast(result.error);
+                    }}
+                    hitSlop={8}>
+                    <IconSymbol name="xmark" size={16} color={muted} />
+                  </Pressable>
+                </View>
+              ))
+            )}
+          </SectionCard>
+        )}
+
         <SectionCard
           title="Care Team"
           headerRight={
@@ -378,6 +433,15 @@ export function PatientProfileScreen() {
           const med = medications.find((m) => m.id === id);
           const result = await deleteMedication(id);
           if (!result.error) showToast(med ? `${med.name} deleted` : 'Medication deleted');
+          return result;
+        }}
+      />
+      <FlagPresetSheet
+        visible={presetSheetVisible}
+        onClose={() => setPresetSheetVisible(false)}
+        onAdd={async (label, description) => {
+          const result = await addPreset(label, description);
+          if (!result.error) showToast(`Added “${label}”`);
           return result;
         }}
       />
