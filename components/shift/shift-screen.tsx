@@ -4,19 +4,22 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ActiveActivitiesCard } from '@/components/shift/active-activities-card';
 import { CareTeamStrip } from '@/components/shift/care-team-strip';
 import { FlagsList } from '@/components/shift/flags-list';
 import { HandoffNoteCard } from '@/components/shift/handoff-note-card';
+import { LogActivitySheet } from '@/components/shift/log-activity-sheet';
 import { PatientHeader } from '@/components/shift/patient-header';
 import { ShiftControl } from '@/components/shift/shift-control';
 import { ShiftCorrectionSheet } from '@/components/shift/shift-correction-sheet';
 import { StatusCard } from '@/components/shift/status-card';
 import { TodaysMedicationsCard } from '@/components/shift/todays-medications-card';
 import { Toast } from '@/components/ui/toast';
+import { useActivityNames } from '@/hooks/use-activity-names';
 import { useFlagPresets } from '@/hooks/use-flag-presets';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
-import { useShiftScreen } from '@/hooks/use-shift-screen';
+import { useShiftScreen, type ActivitySession } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { useTodaysMedications } from '@/hooks/use-todays-medications';
@@ -32,6 +35,10 @@ export function ShiftScreen() {
   const { user, patient } = usePatientContext();
   const { role: myRole } = useMyRole(patient.id);
   const [shiftCorrectionVisible, setShiftCorrectionVisible] = useState(false);
+  const [activitySheetVisible, setActivitySheetVisible] = useState(false);
+  // Non-null when the sheet was opened to close out an activity already in
+  // progress (from the ongoing card) rather than to log a new one.
+  const [endingActivity, setEndingActivity] = useState<ActivitySession | null>(null);
 
   const {
     loading: dataLoading,
@@ -40,6 +47,7 @@ export function ShiftScreen() {
     lastStatus,
     activeShift,
     activeSleep,
+    activeActivities,
     lastEndedShift,
     isMyShift,
     shiftSummary,
@@ -54,6 +62,9 @@ export function ShiftScreen() {
     startSleep,
     endSleep,
     logCompletedSleep,
+    startActivity,
+    endActivity,
+    logCompletedActivity,
     correctShiftEndTime,
   } = useShiftScreen(patient.id, user.id);
   // Single source of truth for today's medication statuses — the card and
@@ -61,6 +72,9 @@ export function ShiftScreen() {
   // sheet updates the card immediately.
   const medications = useTodaysMedications(patient.id);
   const { presets: flagPresets } = useFlagPresets(patient.id);
+  // Quick-select chips for the activity name, built from this patient's own
+  // history — so they need refetching whenever a new activity is logged.
+  const { names: activityNames, refetch: refetchActivityNames } = useActivityNames(patient.id);
   const { message, action, showToast } = useToast();
 
   // The Shift tab stays mounted when navigating away (same as
@@ -70,7 +84,8 @@ export function ShiftScreen() {
   useFocusEffect(
     useCallback(() => {
       refreshAll();
-    }, [refreshAll])
+      refetchActivityNames();
+    }, [refreshAll, refetchActivityNames])
   );
 
   const logMedication = async (
@@ -102,6 +117,14 @@ export function ShiftScreen() {
         <View style={styles.section}>
           <HandoffNoteCard note={handoffNote} shiftSummary={isMyShift ? shiftSummary : null} />
           <FlagsList flags={openFlags} />
+          <ActiveActivitiesCard
+            activities={activeActivities}
+            canEnd={isMyShift}
+            onEnd={(activity) => {
+              setEndingActivity(activity);
+              setActivitySheetVisible(true);
+            }}
+          />
           <StatusCard lastStatus={lastStatus} />
         </View>
 
@@ -132,6 +155,10 @@ export function ShiftScreen() {
           onStartSleep={startSleep}
           onEndSleep={endSleep}
           onLogCompletedSleep={logCompletedSleep}
+          onLogActivity={() => {
+            setEndingActivity(null);
+            setActivitySheetVisible(true);
+          }}
         />
 
         {/* Correction entry point for Part A #7 — restricted to
@@ -152,6 +179,33 @@ export function ShiftScreen() {
         )}
       </ScrollView>
       <Toast message={message} action={action} />
+      <LogActivitySheet
+        visible={activitySheetVisible}
+        endingActivity={endingActivity}
+        suggestions={activityNames}
+        onClose={() => setActivitySheetVisible(false)}
+        onStart={async (name, startIso, notes) => {
+          const result = await startActivity(name, startIso, notes);
+          if (!result.error) {
+            refetchActivityNames();
+            showToast(`${name.trim()} started`);
+          }
+          return result;
+        }}
+        onEnd={async (activity, endIso, notes) => {
+          const result = await endActivity(activity, endIso, notes);
+          if (!result.error) showToast(`${activity.name} ended`);
+          return result;
+        }}
+        onLogCompleted={async (name, startIso, endIso, notes) => {
+          const result = await logCompletedActivity(name, startIso, endIso, notes);
+          if (!result.error) {
+            refetchActivityNames();
+            showToast('Activity logged');
+          }
+          return result;
+        }}
+      />
       <ShiftCorrectionSheet
         visible={shiftCorrectionVisible}
         shift={lastEndedShift}

@@ -14,6 +14,7 @@ const KIND_ICON: Record<ActivityLogEntry['kind'], IconSymbolName> = {
   lkw: 'checkmark.circle.fill',
   statusCheck: 'heart.fill',
   sleep: 'moon.fill',
+  activity: 'figure.walk',
   flag: 'flag.fill',
 };
 

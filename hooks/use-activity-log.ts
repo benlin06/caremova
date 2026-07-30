@@ -5,7 +5,14 @@ import { supabase } from '@/lib/supabase';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { Severity } from '@/hooks/use-shift-screen';
 
-export type ActivityLogKind = 'medication' | 'intake' | 'lkw' | 'statusCheck' | 'sleep' | 'flag';
+export type ActivityLogKind =
+  | 'medication'
+  | 'intake'
+  | 'lkw'
+  | 'statusCheck'
+  | 'sleep'
+  | 'activity'
+  | 'flag';
 
 export type ActivityLogEntry = {
   id: string;
@@ -36,6 +43,7 @@ const TABLE_BY_KIND: Record<ActivityLogKind, { table: string; timestampColumn: s
   lkw: { table: 'intake_log', timestampColumn: 'timestamp' },
   statusCheck: { table: 'intake_log', timestampColumn: 'timestamp' },
   sleep: { table: 'intake_log', timestampColumn: 'timestamp' },
+  activity: { table: 'intake_log', timestampColumn: 'timestamp' },
   flag: { table: 'issue_flag', timestampColumn: null },
 };
 
@@ -49,6 +57,7 @@ const NOTES_COLUMN_BY_KIND: Record<ActivityLogKind, string> = {
   lkw: 'detail',
   statusCheck: 'detail',
   sleep: 'detail',
+  activity: 'detail',
   flag: 'description',
 };
 
@@ -191,6 +200,24 @@ export function useActivityLog(patientId: string | null) {
           title: row.end_time
             ? `Sleep — ${formatDuration(row.timestamp, new Date(row.end_time))}`
             : 'Sleep — in progress',
+          subtitle: row.detail ?? null,
+          actorName: actorName(row.logged_by),
+          notes: row.detail ?? null,
+        };
+      }
+      if (row.type === 'activity') {
+        // The activity's name lives in `amount` (see the migration) — it
+        // carries the entry, so it's the title, with the duration or an
+        // in-progress marker after it exactly like sleep.
+        const name = row.amount ?? 'Activity';
+        return {
+          id: `intake-${row.id}`,
+          rawId: row.id,
+          kind: 'activity',
+          timestamp: row.timestamp,
+          title: row.end_time
+            ? `${name} — ${formatDuration(row.timestamp, new Date(row.end_time))}`
+            : `${name} — in progress`,
           subtitle: row.detail ?? null,
           actorName: actorName(row.logged_by),
           notes: row.detail ?? null,

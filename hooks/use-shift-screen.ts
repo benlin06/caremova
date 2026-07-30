@@ -58,6 +58,21 @@ export type SleepSession = {
   notes: string | null;
 };
 
+// A general activity (walk, physical therapy, doctor visit) logged to
+// intake_log (type = 'activity'; see
+// supabase/migrations/20260729000000_activity_intake_log.sql). Same
+// started/ended shape as SleepSession above, plus a free-form `name` — the
+// one thing that distinguishes one activity from another. Unlike sleep,
+// several can be open at once (the Shift screen lists them all), so these
+// are tracked as an array rather than a single "active" row.
+export type ActivitySession = {
+  id: string;
+  name: string;
+  startedAt: string;
+  endedAt: string | null;
+  notes: string | null;
+};
+
 // Everything logged since the active shift started, fetched from the same
 // tables the Activity Log reads (medication_log, intake_log, issue_flag).
 // Rendered live in the "This shift so far" card and reused verbatim as the
@@ -68,6 +83,7 @@ type ShiftActivity = {
   intake: { type: string; amount: string | null; at: string }[];
   checkIns: { status: CheckInStatus; at: string }[];
   sleep: { startedAt: string; endedAt: string | null }[];
+  activities: { name: string; startedAt: string; endedAt: string | null }[];
   flagCount: number;
 };
 
@@ -76,6 +92,7 @@ const EMPTY_SHIFT_ACTIVITY: ShiftActivity = {
   intake: [],
   checkIns: [],
   sleep: [],
+  activities: [],
   flagCount: 0,
 };
 
@@ -149,6 +166,20 @@ function buildShiftSummary(activity: ShiftActivity, { cap }: { cap?: number } = 
         '.'
     );
   }
+  const activities = capRecent(activity.activities, cap);
+  if (activities.items.length > 0) {
+    lines.push(
+      'Activities: ' +
+        omittedNote(activities.omitted) +
+        activities.items
+          .map(
+            (a) =>
+              `${a.name} ${formatClock(a.startedAt)}–${a.endedAt ? formatClock(a.endedAt) : 'ongoing'}`
+          )
+          .join('; ') +
+        '.'
+    );
+  }
   if (activity.flagCount > 0) {
     lines.push(`${activity.flagCount} flag${activity.flagCount === 1 ? '' : 's'} raised.`);
   }
@@ -164,6 +195,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
   const [activeShift, setActiveShift] = useState<ActiveShift | null>(null);
   const [lastEndedShift, setLastEndedShift] = useState<EndedShift | null>(null);
   const [activeSleep, setActiveSleep] = useState<SleepSession | null>(null);
+  const [activeActivities, setActiveActivities] = useState<ActivitySession[]>([]);
   const [shiftActivity, setShiftActivity] = useState<ShiftActivity>(EMPTY_SHIFT_ACTIVITY);
 
   const refreshHandoffNote = useCallback(async () => {
@@ -292,6 +324,33 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     );
   }, [patientId]);
 
+  // Activities in progress — an open-ended walk or outing that was started
+  // but never ended. Like refreshActiveSleep above this deliberately isn't
+  // scoped to the current shift (an activity can outlast the shift it
+  // started on), but unlike sleep it returns every open row: nothing stops
+  // a caretaker from having, say, a visit and a therapy session open at
+  // once, and an activity silently dropping off the screen because another
+  // one started is exactly the forgetting this is meant to prevent.
+  const refreshActiveActivities = useCallback(async () => {
+    if (!patientId) return;
+    const { data } = await supabase
+      .from('intake_log')
+      .select('id, timestamp, end_time, amount, detail')
+      .eq('patient_id', patientId)
+      .eq('type', 'activity')
+      .is('end_time', null)
+      .order('timestamp', { ascending: false });
+    setActiveActivities(
+      (data ?? []).map((row) => ({
+        id: row.id,
+        name: row.amount ?? 'Activity',
+        startedAt: row.timestamp,
+        endedAt: row.end_time,
+        notes: row.detail,
+      }))
+    );
+  }, [patientId]);
+
   const refreshShiftActivity = useCallback(async () => {
     if (!patientId || !activeShift) {
       setShiftActivity(EMPTY_SHIFT_ACTIVITY);
@@ -337,6 +396,13 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       sleep: intakeRows
         .filter((row) => row.type === 'sleep')
         .map((row) => ({ startedAt: row.timestamp, endedAt: row.end_time })),
+      activities: intakeRows
+        .filter((row) => row.type === 'activity')
+        .map((row) => ({
+          name: row.amount ?? 'Activity',
+          startedAt: row.timestamp,
+          endedAt: row.end_time,
+        })),
       flagCount: (flags.data ?? []).length,
     });
   }, [patientId, activeShift]);
@@ -353,6 +419,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         refreshLastStatus(),
         refreshActiveShift(),
         refreshActiveSleep(),
+        refreshActiveActivities(),
         refreshLastEndedShift(),
       ]),
     [
@@ -361,6 +428,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       refreshLastStatus,
       refreshActiveShift,
       refreshActiveSleep,
+      refreshActiveActivities,
       refreshLastEndedShift,
     ]
   );
@@ -476,6 +544,68 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     [patientId, userId, refreshShiftActivity]
   );
 
+  // Starts an open-ended activity (end_time left null) — "on a walk right
+  // now". The name lands in `amount`, the slot every intake_log type uses
+  // for its own label (see the migration's column notes).
+  const startActivity = useCallback(
+    async (name: string, startIso: string, notes?: string) => {
+      if (!patientId || !userId) return { error: 'Not ready yet' };
+      const trimmedName = name.trim();
+      if (!trimmedName) return { error: 'Activity name is required' };
+      const { error } = await supabase.from('intake_log').insert({
+        patient_id: patientId,
+        logged_by: userId,
+        type: 'activity',
+        timestamp: startIso,
+        amount: trimmedName,
+        detail: notes?.trim() || null,
+      });
+      if (error) return { error: error.message };
+      await Promise.all([refreshActiveActivities(), refreshShiftActivity()]);
+      return { error: null };
+    },
+    [patientId, userId, refreshActiveActivities, refreshShiftActivity]
+  );
+
+  // Closes out one of the in-progress activities. Takes the session rather
+  // than reading a single `activeActivity` (as endSleep does) because
+  // several can be open at once.
+  const endActivity = useCallback(
+    async (activity: ActivitySession, endIso: string, notes?: string) => {
+      const { error } = await supabase
+        .from('intake_log')
+        .update({ end_time: endIso, detail: notes?.trim() || activity.notes })
+        .eq('id', activity.id);
+      if (error) return { error: error.message };
+      await Promise.all([refreshActiveActivities(), refreshShiftActivity()]);
+      return { error: null };
+    },
+    [refreshActiveActivities, refreshShiftActivity]
+  );
+
+  // Logs an activity that's already over — both times known up front, so
+  // one complete row rather than start-then-end.
+  const logCompletedActivity = useCallback(
+    async (name: string, startIso: string, endIso: string, notes?: string) => {
+      if (!patientId || !userId) return { error: 'Not ready yet' };
+      const trimmedName = name.trim();
+      if (!trimmedName) return { error: 'Activity name is required' };
+      const { error } = await supabase.from('intake_log').insert({
+        patient_id: patientId,
+        logged_by: userId,
+        type: 'activity',
+        timestamp: startIso,
+        end_time: endIso,
+        amount: trimmedName,
+        detail: notes?.trim() || null,
+      });
+      if (error) return { error: error.message };
+      await refreshShiftActivity();
+      return { error: null };
+    },
+    [patientId, userId, refreshShiftActivity]
+  );
+
   // sourceStatusCheckId links this flag back to the check-in that raised it
   // (issue_flag.source_status_check_id — see 20260723020000_issue_flag_
   // source_status_check.sql), so the Activity Log can render the two as one
@@ -546,6 +676,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     lastStatus,
     activeShift,
     activeSleep,
+    activeActivities,
     lastEndedShift,
     isMyShift: !!activeShift && !!userId && activeShift.caretaker_id === userId,
     shiftSummary: activeShift ? buildShiftSummary(shiftActivity, { cap: SHIFT_SUMMARY_DISPLAY_CAP }) : null,
@@ -560,6 +691,9 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     startSleep,
     endSleep,
     logCompletedSleep,
+    startActivity,
+    endActivity,
+    logCompletedActivity,
     correctShiftEndTime,
   };
 }

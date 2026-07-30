@@ -50,6 +50,10 @@ type ShiftControlProps = {
   onStartSleep: (startIso: string, notes?: string) => Promise<{ error: string | null }>;
   onEndSleep: (endIso: string, notes?: string) => Promise<{ error: string | null }>;
   onLogCompletedSleep: (startIso: string, endIso: string, notes?: string) => Promise<{ error: string | null }>;
+  // The Log Activity sheet is owned by ShiftScreen rather than this
+  // component, because the ongoing-activity card up there opens the same
+  // sheet to end an activity — one sheet, two entry points.
+  onLogActivity: () => void;
 };
 
 export function ShiftControl({
@@ -72,6 +76,7 @@ export function ShiftControl({
   onStartSleep,
   onEndSleep,
   onLogCompletedSleep,
+  onLogActivity,
 }: ShiftControlProps) {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -142,9 +147,15 @@ export function ShiftControl({
         On shift · {formatDuration(activeShift.started_at)}
       </Text>
 
-      {/* Four equal-weight actions read better as a 2x2 grid than three
-          squares plus one full-width tile, so Check In lost its `wide`
-          treatment here to make room for Log Sleep without overcrowding. */}
+      {/* Five actions, but they aren't five of a kind: four are "record
+          that this happened" logs, while Check In records an assessment of
+          how the patient is right now. So the four logs keep the tidy 2x2
+          of squares and Check In takes the full-width row underneath
+          (the `wide` treatment it had before Log Sleep was added). That
+          keeps every action visible at a glance — a horizontally scrolling
+          strip would hide some of them, and folding activities into the
+          Log Intake sheet would bury a distinct kind of event under a
+          food/fluid flow. */}
       <View style={styles.grid}>
         <ActionTile icon="pills.fill" label="Log Medication" onPress={() => setMedicationVisible(true)} />
         <ActionTile icon="drop.fill" label="Log Intake" onPress={() => setIntakeVisible(true)} />
@@ -153,7 +164,8 @@ export function ShiftControl({
           label={activeSleep ? 'End Sleep' : 'Log Sleep'}
           onPress={() => setSleepVisible(true)}
         />
-        <ActionTile icon="checkmark.circle.fill" label="Check In" onPress={() => setCheckInVisible(true)} />
+        <ActionTile icon="figure.walk" label="Log Activity" onPress={onLogActivity} />
+        <ActionTile icon="checkmark.circle.fill" label="Check In" wide onPress={() => setCheckInVisible(true)} />
       </View>
 
       <Pressable
