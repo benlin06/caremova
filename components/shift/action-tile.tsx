@@ -25,14 +25,13 @@ export function ActionTile({ icon, label, onPress, wide }: ActionTileProps) {
         { backgroundColor: surface, borderColor: border },
         pressed && styles.pressed,
       ]}>
-      {/* The icon+label pair, as a DOM box, is exactly centered in the tile
-          (verified via getBoundingClientRect) — but the visible ink of the
-          icon glyph and text baseline sits a few px below that box's
-          geometric center on every icon tested, so the pair still reads as
-          low. Nudging the box itself up (rather than repositioning the icon
-          within the pair) corrects the visual center while leaving the
-          icon-to-label relationship untouched. */}
-      <View style={[wide ? styles.groupRow : styles.groupColumn, styles.groupNudge]}>
+      {/* The icon+label pair moves as one group; the lift that makes it read
+          as centered lives in the tile's own top/bottom padding (see
+          tileSquare / tileWide), not in a margin on this group. Centering the
+          group's DOM box in the tile is not the same as centering what you
+          see: the box includes the font's leading and the label's descender
+          space, so a box-centered group reads low. */}
+      <View style={wide ? styles.groupRow : styles.groupColumn}>
         <View style={styles.iconWrap}>
           <IconSymbol name={icon} size={28} color={accent} />
         </View>
@@ -49,12 +48,23 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 12,
+    paddingHorizontal: 12,
   },
+  // Fixed height (aspectRatio), so the group centers between the two
+  // paddings and the 10px difference lifts it 5px above the geometric
+  // centre. That lift is what makes it read as centered: the label's
+  // descender space and the font's leading both hang below the text you
+  // actually see, so a box-centered group looks like it has sunk.
   tileSquare: {
     flexBasis: '48%',
     aspectRatio: 1.3,
+    paddingTop: 7,
+    paddingBottom: 17,
   },
+  // Height comes from the content here, not from an aspect ratio, so the
+  // group can't drift within spare vertical space and needs no lift —
+  // symmetric padding centers it. Applying the square tiles' correction to
+  // this variant is exactly what made it hug the top.
   tileWide: {
     flexBasis: '100%',
     paddingVertical: 18,
@@ -62,9 +72,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.6,
   },
-  // The icon+label pair is centered as a single group (see render), so this
-  // group container carries the gap and centering between the two —
-  // individual elements aren't nudged independently.
+  // The icon+label pair is positioned as a single group (see render), so this
+  // container carries the gap and centering between the two — individual
+  // elements aren't nudged independently.
   groupColumn: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -75,9 +85,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-  },
-  groupNudge: {
-    marginTop: -5,
   },
   // A fixed-size slot that centers the icon on its own terms, independent
   // of the label's line-height/padding beside it.

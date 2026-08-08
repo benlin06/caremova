@@ -14,12 +14,19 @@ type CheckInSheetProps = {
   visible: boolean;
   flagPresets: FlagPreset[];
   onClose: () => void;
-  onConfirm: (status: CheckInStatus, notes: string) => Promise<{ error: string | null }>;
+  // status is null when the sheet is used purely to raise preset flags —
+  // see the "Flags" section below.
+  onConfirm: (
+    status: CheckInStatus | null,
+    notes: string,
+    presets: FlagPreset[]
+  ) => Promise<{ error: string | null }>;
 };
 
 export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: CheckInSheetProps) {
   const [status, setStatus] = useState<CheckInStatus | null>(null);
   const [notes, setNotes] = useState('');
+  const [selectedPresetIds, setSelectedPresetIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -36,6 +43,7 @@ export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: Check
     if (visible) {
       setStatus(null);
       setNotes('');
+      setSelectedPresetIds([]);
       setErrorMessage(null);
     }
   }, [visible]);
@@ -46,11 +54,27 @@ export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: Check
     color: getStatusColor(colors, value),
   }));
 
+  const selectedPresets = flagPresets.filter((preset) => selectedPresetIds.includes(preset.id));
+  // The sheet can be submitted with a status, with flags, or with both — the
+  // two are independent records (see the Flags section below).
+  const canSubmit = !!status || selectedPresets.length > 0;
+  // Only rename the action once it genuinely isn't a check-in any more:
+  // flags picked and no status. The disabled empty state stays "Check In".
+  const submitLabel =
+    !status && selectedPresets.length > 0
+      ? `Raise Flag${selectedPresets.length === 1 ? '' : 's'}`
+      : 'Check In';
+
+  const togglePreset = (id: string) =>
+    setSelectedPresetIds((ids) =>
+      ids.includes(id) ? ids.filter((existing) => existing !== id) : [...ids, id]
+    );
+
   const handleConfirm = async () => {
-    if (!status) return;
+    if (!canSubmit) return;
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await onConfirm(status, notes.trim());
+    const { error } = await onConfirm(status, notes.trim(), selectedPresets);
     setSubmitting(false);
     if (error) {
       setErrorMessage(error);
@@ -78,20 +102,28 @@ export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: Check
           />
         </View>
 
-        {/* Patient-specific quick flags (Part B #6): tap to pre-fill the
-            description below. On a Concerning/Urgent check-in this becomes
-            the raised flag's description; it never replaces the free-text
-            field, which stays editable. */}
+        {/* Patient-specific flag presets (Part B #6) — deliberately their own
+            section, not extra pills alongside Good/Fair/Concerning/Urgent.
+            Status is an assessment of how the patient is overall; a preset is
+            one specific concern being raised. They're independent: "Good" plus
+            a "Fall risk" flag is a coherent, common check-in. Each selected
+            preset becomes a real issue_flag through the same raiseFlag path a
+            manual flag uses (see shift-control.tsx's onConfirm) — nothing here
+            just pre-fills text, which is what the old version did and why
+            presets were easy to miss entirely. */}
         {flagPresets.length > 0 && (
           <View style={styles.section}>
-            <Text style={[styles.label, { color: muted }]}>Quick flags</Text>
+            <Text style={[styles.label, { color: muted }]}>Flags</Text>
+            <Text style={[styles.hint, { color: muted }]}>
+              Tap to raise a flag with this check-in.
+            </Text>
             <View style={styles.presetRow}>
               {flagPresets.map((preset) => {
-                const active = notes === preset.description;
+                const active = selectedPresetIds.includes(preset.id);
                 return (
                   <Pressable
                     key={preset.id}
-                    onPress={() => setNotes(active ? '' : preset.description)}
+                    onPress={() => togglePreset(preset.id)}
                     disabled={submitting}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
@@ -127,16 +159,16 @@ export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: Check
 
         <Pressable
           onPress={handleConfirm}
-          disabled={submitting || !status}
+          disabled={submitting || !canSubmit}
           style={({ pressed }) => [
             styles.confirmButton,
             { backgroundColor: accent },
-            (pressed || submitting || !status) && styles.dim,
+            (pressed || submitting || !canSubmit) && styles.dim,
           ]}>
           {submitting ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.confirmText}>Check In</Text>
+            <Text style={styles.confirmText}>{submitLabel}</Text>
           )}
         </Pressable>
       </View>
@@ -166,6 +198,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
+  },
+  hint: {
+    fontSize: 13,
+    lineHeight: 17,
+    marginTop: -4,
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,

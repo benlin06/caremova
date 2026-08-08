@@ -5,9 +5,13 @@ import { supabase } from '@/lib/supabase';
 export type FlagPreset = {
   id: string;
   label: string;
-  // What gets pre-filled into the flag description. Falls back to the label
-  // when the preset carries no separate description text.
+  // The text a raised flag gets. Falls back to the label when the preset
+  // carries no separate description of its own.
   description: string;
+  // The stored value before that fallback is applied — the edit form needs
+  // to show an empty description field rather than the label echoed back
+  // into it, which would silently turn the fallback into real data.
+  rawDescription: string | null;
 };
 
 type FlagPresetRow = {
@@ -43,6 +47,7 @@ export function useFlagPresets(patientId: string | null) {
         id: row.id,
         label: row.label,
         description: row.description?.trim() || row.label,
+        rawDescription: row.description,
       }))
     );
     setLoading(false);
@@ -70,6 +75,24 @@ export function useFlagPresets(patientId: string | null) {
     [patientId, presets.length, refetch]
   );
 
+  // Rename / retext a preset in place. Editing rather than
+  // delete-and-recreate keeps the row id, so the sort order it was given
+  // survives and flags already raised from it stay unremarkable.
+  const updatePreset = useCallback(
+    async (id: string, label: string, description: string | null) => {
+      const trimmedLabel = label.trim();
+      if (!trimmedLabel) return { error: 'Label is required' };
+      const { error } = await supabase
+        .from('patient_flag_preset')
+        .update({ label: trimmedLabel, description: description?.trim() || null })
+        .eq('id', id);
+      if (error) return { error: error.message };
+      await refetch();
+      return { error: null };
+    },
+    [refetch]
+  );
+
   const deletePreset = useCallback(
     async (id: string) => {
       const { error } = await supabase.from('patient_flag_preset').delete().eq('id', id);
@@ -80,5 +103,5 @@ export function useFlagPresets(patientId: string | null) {
     [refetch]
   );
 
-  return { presets, loading, refetch, addPreset, deletePreset };
+  return { presets, loading, refetch, addPreset, updatePreset, deletePreset };
 }

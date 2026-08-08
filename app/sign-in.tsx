@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PasswordInput } from '@/components/ui/password-input';
-import { resetPasswordRedirectUrl } from '@/lib/reset-password-url';
+import { emailConfirmRedirectUrl, resetPasswordRedirectUrl } from '@/lib/auth-redirect-urls';
 import { supabase } from '@/lib/supabase';
 
 type Mode = 'signIn' | 'signUp' | 'forgotPassword';
@@ -26,6 +26,13 @@ export default function SignInScreen() {
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  // Set once a sign-up has been accepted but the account still needs its
+  // email confirmed. Nothing else can be done from this screen until the
+  // link is clicked, so it takes over the form rather than sitting as an
+  // alert the user dismisses and then stares at a sign-in form wondering
+  // whether it worked.
+  const [confirmationSentTo, setConfirmationSentTo] = useState<string | null>(null);
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent'>('idle');
 
   const showError = (title: string, message: string) => {
     if (Platform.OS === 'web') {
@@ -55,6 +62,28 @@ export default function SignInScreen() {
     }
   };
 
+  const handleResendConfirmation = async () => {
+    if (!confirmationSentTo) return;
+    setResendState('sending');
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: confirmationSentTo,
+      options: { emailRedirectTo: emailConfirmRedirectUrl() },
+    });
+    if (error) {
+      setResendState('idle');
+      showError('Couldn\'t resend', error.message);
+      return;
+    }
+    setResendState('sent');
+  };
+
+  const backToSignIn = () => {
+    setConfirmationSentTo(null);
+    setResendState('idle');
+    setMode('signIn');
+  };
+
   const handleSubmit = async () => {
     if (mode === 'forgotPassword') {
       await handleForgotPassword();
@@ -76,17 +105,26 @@ export default function SignInScreen() {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { name: name.trim() } },
+          options: {
+            data: { name: name.trim() },
+            emailRedirectTo: emailConfirmRedirectUrl(),
+          },
         });
         if (error) {
           showError('Sign up failed', error.message);
         } else if (!data.session) {
-          showError(
-            'Confirm your email',
-            'Check your inbox for a confirmation link, then sign in.'
-          );
-          setMode('signIn');
+          // No session means the project has "Confirm email" on, so the
+          // account exists but can't be used yet. This is also what Supabase
+          // returns for an email that's already registered (it deliberately
+          // won't say which) — showing the same screen either way is both
+          // correct for the new-signup case and the right non-answer for the
+          // other one.
+          setConfirmationSentTo(email.trim());
+          setResendState('idle');
+          setPassword('');
         }
+        // A session here means confirmation is off and app/_layout.tsx will
+        // route straight into the app — nothing to do.
       }
     } finally {
       setIsSubmitting(false);
@@ -100,7 +138,33 @@ export default function SignInScreen() {
       <View style={styles.form}>
         <Text style={styles.title}>CareThread</Text>
 
-        {mode === 'forgotPassword' ? (
+        {confirmationSentTo ? (
+          <>
+            <Text style={styles.subtitle}>Check your email</Text>
+            <Text style={styles.helperText}>
+              We sent a confirmation link to {confirmationSentTo}. Open it to activate your
+              account, then sign in.
+            </Text>
+            <Pressable
+              style={({ pressed }) => [
+                styles.button,
+                (pressed || resendState !== 'idle') && styles.buttonDim,
+              ]}
+              disabled={resendState !== 'idle'}
+              onPress={handleResendConfirmation}>
+              {resendState === 'sending' ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.buttonText}>
+                  {resendState === 'sent' ? 'Email sent' : 'Resend confirmation email'}
+                </Text>
+              )}
+            </Pressable>
+            <Pressable style={styles.switchMode} onPress={backToSignIn}>
+              <Text style={styles.switchModeText}>Back to sign in</Text>
+            </Pressable>
+          </>
+        ) : mode === 'forgotPassword' ? (
           resetSent ? (
             <>
               <Text style={styles.subtitle}>Check your email</Text>

@@ -2,18 +2,23 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import type { FlagPreset } from '@/hooks/use-flag-presets';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 type FlagPresetSheetProps = {
   visible: boolean;
+  // The preset being edited, or null to create a new one. Both share this
+  // sheet because the fields are identical — only the copy and the write
+  // differ.
+  preset: FlagPreset | null;
   onClose: () => void;
-  onAdd: (label: string, description: string | null) => Promise<{ error: string | null }>;
+  onSave: (label: string, description: string | null) => Promise<{ error: string | null }>;
 };
 
-// Add a patient-specific quick-flag preset (Part B #6), e.g. label
+// Add or edit a patient-specific quick-flag preset (Part B #6), e.g. label
 // "Fall risk". The description is optional — when left blank the label
-// itself is what pre-fills the flag description in the check-in flow.
-export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProps) {
+// itself is what the raised flag says in the check-in flow.
+export function FlagPresetSheet({ visible, preset, onClose, onSave }: FlagPresetSheetProps) {
   const [label, setLabel] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -28,13 +33,13 @@ export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProp
 
   useEffect(() => {
     if (visible) {
-      setLabel('');
-      setDescription('');
+      setLabel(preset?.label ?? '');
+      setDescription(preset?.rawDescription ?? '');
       setErrorMessage(null);
     }
-  }, [visible]);
+  }, [visible, preset]);
 
-  const handleAdd = async () => {
+  const handleSave = async () => {
     const trimmed = label.trim();
     if (!trimmed) {
       setErrorMessage('Give the preset a short label.');
@@ -42,7 +47,7 @@ export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProp
     }
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await onAdd(trimmed, description.trim() || null);
+    const { error } = await onSave(trimmed, description.trim() || null);
     setSubmitting(false);
     if (error) {
       setErrorMessage(error);
@@ -54,9 +59,11 @@ export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProp
   return (
     <BottomSheet visible={visible} onClose={onClose} showKeyboardDoneBar={false}>
       <View style={styles.content}>
-        <Text style={[styles.title, { color: text }]}>New Flag Preset</Text>
+        <Text style={[styles.title, { color: text }]}>
+          {preset ? 'Edit Flag Preset' : 'New Flag Preset'}
+        </Text>
         <Text style={[styles.subtitle, { color: muted }]}>
-          A quick-tap button in the Check In flow that pre-fills a flag&apos;s description.
+          A quick-tap button in the Check In flow that raises this flag.
         </Text>
 
         <TextInput
@@ -69,7 +76,7 @@ export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProp
         />
         <TextInput
           style={[styles.input, styles.multiline, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="Pre-filled description (optional — defaults to the label)"
+          placeholder="Flag description (optional — defaults to the label)"
           placeholderTextColor={muted}
           value={description}
           onChangeText={setDescription}
@@ -80,7 +87,7 @@ export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProp
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
 
         <Pressable
-          onPress={handleAdd}
+          onPress={handleSave}
           disabled={submitting}
           style={({ pressed }) => [
             styles.button,
@@ -90,7 +97,7 @@ export function FlagPresetSheet({ visible, onClose, onAdd }: FlagPresetSheetProp
           {submitting ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.buttonText}>Add Preset</Text>
+            <Text style={styles.buttonText}>{preset ? 'Save Changes' : 'Add Preset'}</Text>
           )}
         </Pressable>
       </View>

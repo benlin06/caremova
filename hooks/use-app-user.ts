@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '@/lib/auth-context';
-import { resetPasswordRedirectUrl } from '@/lib/reset-password-url';
+import { resetPasswordRedirectUrl } from '@/lib/auth-redirect-urls';
 import { supabase } from '@/lib/supabase';
 
 export type AppUser = {

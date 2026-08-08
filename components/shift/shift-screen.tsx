@@ -45,7 +45,8 @@ export function ShiftScreen() {
     handoffNote,
     openFlags,
     lastStatus,
-    activeShift,
+    myShift,
+    otherActiveShifts,
     activeSleep,
     activeActivities,
     lastEndedShift,
@@ -71,7 +72,10 @@ export function ShiftScreen() {
   // the Log Medication sheet must share one instance so logging in the
   // sheet updates the card immediately.
   const medications = useTodaysMedications(patient.id);
-  const { presets: flagPresets } = useFlagPresets(patient.id);
+  // Refetched on focus below: presets are added/edited on the Patient tab,
+  // and this screen stays mounted across tab switches, so fetching once at
+  // mount left a preset created after first load invisible in Check In.
+  const { presets: flagPresets, refetch: refetchFlagPresets } = useFlagPresets(patient.id);
   // Quick-select chips for the activity name, built from this patient's own
   // history — so they need refetching whenever a new activity is logged.
   const { names: activityNames, refetch: refetchActivityNames } = useActivityNames(patient.id);
@@ -85,7 +89,8 @@ export function ShiftScreen() {
     useCallback(() => {
       refreshAll();
       refetchActivityNames();
-    }, [refreshAll, refetchActivityNames])
+      refetchFlagPresets();
+    }, [refreshAll, refetchActivityNames, refetchFlagPresets])
   );
 
   const logMedication = async (
@@ -137,8 +142,8 @@ export function ShiftScreen() {
 
         <ShiftControl
           userId={user.id}
-          activeShift={activeShift}
-          isMyShift={isMyShift}
+          myShift={myShift}
+          otherActiveShifts={otherActiveShifts}
           medications={medications.items}
           medicationsLoading={medications.loading}
           refetchMedications={medications.refetch}

@@ -12,12 +12,14 @@ import type { FlagPreset } from '@/hooks/use-flag-presets';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { ActiveShift, CheckInStatus, Severity, SleepSession } from '@/hooks/use-shift-screen';
 import type { MedicationToday } from '@/hooks/use-todays-medications';
-import { formatDuration } from '@/lib/format-time';
+import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 
 type ShiftControlProps = {
   userId: string;
-  activeShift: ActiveShift | null;
-  isMyShift: boolean;
+  // My own open shift, if I have one. Someone else being on shift no longer
+  // stands in the way of starting mine — see otherActiveShifts.
+  myShift: ActiveShift | null;
+  otherActiveShifts: ActiveShift[];
   medications: MedicationToday[];
   medicationsLoading: boolean;
   refetchMedications: () => void;
@@ -58,8 +60,8 @@ type ShiftControlProps = {
 
 export function ShiftControl({
   userId,
-  activeShift,
-  isMyShift,
+  myShift,
+  otherActiveShifts,
   medications,
   medicationsLoading,
   refetchMedications,
@@ -88,32 +90,35 @@ export function ShiftControl({
   const [, forceTick] = useState(0);
 
   const accent = useThemeColor({}, 'accent');
-  const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
-  const surface = useThemeColor({}, 'surface');
-  const border = useThemeColor({}, 'border');
   const danger = useThemeColor({}, 'danger');
 
+  // Only my own shift has a live timer to tick; someone else's start time is
+  // rendered coarsely ("2h ago"), which doesn't need a 30s repaint.
   useEffect(() => {
-    if (!activeShift || !isMyShift) return;
+    if (!myShift) return;
     const id = setInterval(() => forceTick((n) => n + 1), 30000);
     return () => clearInterval(id);
-  }, [activeShift, isMyShift]);
+  }, [myShift]);
 
-  if (activeShift && !isMyShift) {
-    return (
-      <View style={[styles.otherShift, { backgroundColor: surface, borderColor: border }]}>
-        <Text style={[styles.otherShiftText, { color: text }]}>
-          {activeShift.caretaker_name} is on shift
-        </Text>
-        <Text style={[styles.otherShiftMeta, { color: muted }]}>
-          Started {formatDuration(activeShift.started_at)} ago
-        </Text>
+  // Who else is on right now. Informational only — it sits next to the
+  // Start Shift button / "On shift" timer rather than replacing either, so
+  // an overlapping shift is visible without being a wall. Without this, a
+  // forgotten shift is invisible, and the person who forgot is often the one
+  // who'd notice it here.
+  const othersNote =
+    otherActiveShifts.length > 0 ? (
+      <View style={styles.othersNote}>
+        {otherActiveShifts.map((shift) => (
+          <Text key={shift.id} style={[styles.othersNoteText, { color: muted }]}>
+            {myShift ? 'Also on shift' : 'On shift'}: {shift.caretaker_name}, started{' '}
+            {formatRelativeShort(shift.started_at)}
+          </Text>
+        ))}
       </View>
-    );
-  }
+    ) : null;
 
-  if (!activeShift) {
+  if (!myShift) {
     return (
       <View style={styles.startWrap}>
         <Pressable
@@ -136,6 +141,7 @@ export function ShiftControl({
             <Text style={styles.startButtonText}>Start Shift</Text>
           )}
         </Pressable>
+        {othersNote}
         {startError && <Text style={[styles.error, { color: danger }]}>{startError}</Text>}
       </View>
     );
@@ -144,8 +150,9 @@ export function ShiftControl({
   return (
     <View style={styles.active}>
       <Text style={[styles.timer, { color: muted }]}>
-        On shift · {formatDuration(activeShift.started_at)}
+        On shift · {formatDuration(myShift.started_at)}
       </Text>
+      {othersNote}
 
       {/* Five actions, but they aren't five of a kind: four are "record
           that this happened" logs, while Check In records an assessment of
@@ -206,18 +213,39 @@ export function ShiftControl({
         visible={checkInVisible}
         flagPresets={flagPresets}
         onClose={() => setCheckInVisible(false)}
-        onConfirm={async (status, notes) => {
-          const statusResult = await onLogStatusCheck(status, notes);
-          if (statusResult.error) return statusResult;
+        onConfirm={async (status, notes, presets) => {
+          // A status check is only written when a status was picked — the
+          // sheet also serves as a plain "raise a flag" entry point when only
+          // preset chips are tapped.
+          let statusCheckId: string | undefined;
+          if (status) {
+            const statusResult = await onLogStatusCheck(status, notes);
+            if (statusResult.error) return { error: statusResult.error };
+            statusCheckId = statusResult.id ?? undefined;
+          }
 
-          if (status === 'Concerning' || status === 'Urgent') {
-            const severity: Severity = status === 'Urgent' ? 'high' : 'med';
+          const severity: Severity = status === 'Urgent' ? 'high' : 'med';
+
+          if (presets.length > 0) {
+            // Named concerns replace the generic "Flagged via Check In"
+            // flag below rather than adding to it: raising both would file
+            // two flags for one concern. The notes ride along only when
+            // there's no status check to hold them.
+            for (const preset of presets) {
+              const description =
+                !status && notes ? `${preset.description} — ${notes}` : preset.description;
+              const flagResult = await onRaiseFlag(severity, description, statusCheckId);
+              if (flagResult.error) return flagResult;
+            }
+          } else if (status === 'Concerning' || status === 'Urgent') {
             const description = notes || `Flagged via Check In: ${status}`;
-            const flagResult = await onRaiseFlag(severity, description, statusResult.id ?? undefined);
+            const flagResult = await onRaiseFlag(severity, description, statusCheckId);
             if (flagResult.error) return flagResult;
           }
 
-          onToast('Checked in');
+          onToast(
+            status ? 'Checked in' : presets.length === 1 ? 'Flag raised' : 'Flags raised'
+          );
           return { error: null };
         }}
       />
@@ -266,19 +294,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
   },
-  otherShift: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
-    padding: 18,
+  // Sits directly under the timer / Start Shift button, tight against it, so
+  // it reads as an annotation on the shift state rather than its own card.
+  othersNote: {
     alignItems: 'center',
     gap: 2,
+    marginTop: -6,
   },
-  otherShiftText: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  otherShiftMeta: {
+  othersNoteText: {
     fontSize: 13,
+    textAlign: 'center',
   },
   active: {
     gap: 14,

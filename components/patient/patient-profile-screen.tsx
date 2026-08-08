@@ -18,7 +18,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Toast } from '@/components/ui/toast';
 import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
 import { useCareTeam } from '@/hooks/use-care-team';
-import { useFlagPresets } from '@/hooks/use-flag-presets';
+import { useFlagPresets, type FlagPreset } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
@@ -105,6 +105,7 @@ export function PatientProfileScreen() {
     presets: flagPresets,
     loading: presetsLoading,
     addPreset,
+    updatePreset,
     deletePreset,
   } = useFlagPresets(patient.id);
   const { invites, sendInvite, cancelInvite } = useInvites(patient.id, canInvite ? user.id : null);
@@ -140,6 +141,9 @@ export function PatientProfileScreen() {
   const [transferVisible, setTransferVisible] = useState(false);
   const [deleteVisible, setDeleteVisible] = useState(false);
   const [presetSheetVisible, setPresetSheetVisible] = useState(false);
+  // Non-null when the preset sheet was opened by tapping an existing preset
+  // (edit) rather than "+ Add" (create).
+  const [editingPreset, setEditingPreset] = useState<FlagPreset | null>(null);
   const ageSex = formatAgeSex(patient.dob, patient.sex);
   const conditions = parseConditions(patient.primary_conditions);
   const hasEmergencyContact = !!(patient.emergency_contact_name || patient.emergency_contact_phone);
@@ -275,7 +279,12 @@ export function PatientProfileScreen() {
           <SectionCard
             title="Flag Presets"
             headerRight={
-              <Pressable onPress={() => setPresetSheetVisible(true)} hitSlop={8}>
+              <Pressable
+                onPress={() => {
+                  setEditingPreset(null);
+                  setPresetSheetVisible(true);
+                }}
+                hitSlop={8}>
                 <Text style={[styles.addLink, { color: accent }]}>+ Add</Text>
               </Pressable>
             }>
@@ -286,10 +295,22 @@ export function PatientProfileScreen() {
                 No presets yet. Add quick flags like “Fall risk” for faster check-ins.
               </Text>
             ) : (
+              // Tapping the row edits the preset in place (same sheet as
+              // "+ Add", prefilled) — matching how a medication row opens its
+              // editor. Delete stays as its own hit target on the right, so
+              // the two actions can't be confused for each other.
               flagPresets.map((preset, i) => (
-                <View
+                <Pressable
                   key={preset.id}
-                  style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
+                  onPress={() => {
+                    setEditingPreset(preset);
+                    setPresetSheetVisible(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.row,
+                    i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                    pressed && styles.rowPressed,
+                  ]}>
                   <View style={styles.rowLeft}>
                     <Text style={[styles.rowTitle, { color: text }]}>{preset.label}</Text>
                     {preset.description !== preset.label && (
@@ -298,16 +319,19 @@ export function PatientProfileScreen() {
                       </Text>
                     )}
                   </View>
-                  <Pressable
-                    onPress={async () => {
-                      const result = await deletePreset(preset.id);
-                      if (!result.error) showToast(`Removed “${preset.label}”`);
-                      else showToast(result.error);
-                    }}
-                    hitSlop={8}>
-                    <IconSymbol name="xmark" size={16} color={muted} />
-                  </Pressable>
-                </View>
+                  <View style={styles.rowActions}>
+                    <IconSymbol name="pencil" size={16} color={muted} />
+                    <Pressable
+                      onPress={async () => {
+                        const result = await deletePreset(preset.id);
+                        if (!result.error) showToast(`Removed “${preset.label}”`);
+                        else showToast(result.error);
+                      }}
+                      hitSlop={8}>
+                      <IconSymbol name="xmark" size={16} color={muted} />
+                    </Pressable>
+                  </View>
+                </Pressable>
               ))
             )}
           </SectionCard>
@@ -438,8 +462,14 @@ export function PatientProfileScreen() {
       />
       <FlagPresetSheet
         visible={presetSheetVisible}
+        preset={editingPreset}
         onClose={() => setPresetSheetVisible(false)}
-        onAdd={async (label, description) => {
+        onSave={async (label, description) => {
+          if (editingPreset) {
+            const result = await updatePreset(editingPreset.id, label, description);
+            if (!result.error) showToast(`Updated “${label}”`);
+            return result;
+          }
           const result = await addPreset(label, description);
           if (!result.error) showToast(`Added “${label}”`);
           return result;
@@ -607,6 +637,12 @@ const styles = StyleSheet.create({
   rowLeft: {
     flexShrink: 1,
     gap: 1,
+  },
+  // Edit affordance + delete, spaced far enough apart to be distinct taps.
+  rowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
   },
   rowTitle: {
     fontSize: 15,

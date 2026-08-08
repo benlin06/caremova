@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { formatClock } from '@/lib/format-time';
@@ -29,6 +29,8 @@ export type LastStatus = {
   timestamp: string;
 };
 
+// One shift row with no ended_at. Several of these can exist for the same
+// patient at once — see refreshActiveShifts.
 export type ActiveShift = {
   id: string;
   caretaker_id: string;
@@ -192,7 +194,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
   const [handoffNote, setHandoffNote] = useState<HandoffNote | null>(null);
   const [openFlags, setOpenFlags] = useState<IssueFlag[]>([]);
   const [lastStatus, setLastStatus] = useState<LastStatus | null>(null);
-  const [activeShift, setActiveShift] = useState<ActiveShift | null>(null);
+  const [activeShifts, setActiveShifts] = useState<ActiveShift[]>([]);
   const [lastEndedShift, setLastEndedShift] = useState<EndedShift | null>(null);
   const [activeSleep, setActiveSleep] = useState<SleepSession | null>(null);
   const [activeActivities, setActiveActivities] = useState<ActivitySession[]>([]);
@@ -257,28 +259,44 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     );
   }, [patientId]);
 
-  const refreshActiveShift = useCallback(async () => {
+  // Every open shift on this patient, not just the newest one. Overlapping
+  // shifts are allowed on purpose: two caretakers genuinely can be on at the
+  // same time (a handover hour, a family member sitting in), and — the reason
+  // this changed — one person forgetting to end their shift used to lock
+  // everyone else, including the primary_caretaker, out of starting one. The
+  // screen surfaces who else is on rather than blocking.
+  const refreshActiveShifts = useCallback(async () => {
     if (!patientId) return;
     const { data } = await supabase
       .from('shift')
       .select('id, caretaker_id, started_at, caretaker:caretaker_id(name)')
       .eq('patient_id', patientId)
       .is('ended_at', null)
-      .order('started_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (data) {
-      const caretaker = Array.isArray(data.caretaker) ? data.caretaker[0] : data.caretaker;
-      setActiveShift({
-        id: data.id,
-        caretaker_id: data.caretaker_id,
-        started_at: data.started_at,
-        caretaker_name: caretaker?.name ?? 'Unknown',
-      });
-    } else {
-      setActiveShift(null);
-    }
+      .order('started_at', { ascending: false });
+    setActiveShifts(
+      (data ?? []).map((row) => {
+        const caretaker = Array.isArray(row.caretaker) ? row.caretaker[0] : row.caretaker;
+        return {
+          id: row.id,
+          caretaker_id: row.caretaker_id,
+          started_at: row.started_at,
+          caretaker_name: caretaker?.name ?? 'Unknown',
+        };
+      })
+    );
   }, [patientId]);
+
+  // My own open shift (at most one — startShift refuses a second), and
+  // everyone else's. Splitting here keeps every consumer below from having to
+  // re-derive "is this mine".
+  const myShift = useMemo(
+    () => (userId ? activeShifts.find((s) => s.caretaker_id === userId) ?? null : null),
+    [activeShifts, userId]
+  );
+  const otherActiveShifts = useMemo(
+    () => activeShifts.filter((s) => s.caretaker_id !== userId),
+    [activeShifts, userId]
+  );
 
   const refreshLastEndedShift = useCallback(async () => {
     if (!patientId) return;
@@ -351,12 +369,21 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     );
   }, [patientId]);
 
+  // Scoped to *my* shift's start time, not to the earliest of all the
+  // overlapping shifts. "This shift so far" answers "what have I got to hand
+  // over" — it feeds draftHandoffSummary verbatim — so merging in a
+  // co-worker's window would make a caretaker's own handoff note claim work
+  // they didn't do and stretch back before they arrived. The patient-wide
+  // view of everything that happened, whoever logged it, is the Activity Log.
+  // (Entries logged by someone else during my shift still appear here: the
+  // queries filter on time, not on logged_by — which is right, since anything
+  // logged while I was on is part of what I'm handing over.)
   const refreshShiftActivity = useCallback(async () => {
-    if (!patientId || !activeShift) {
+    if (!patientId || !myShift) {
       setShiftActivity(EMPTY_SHIFT_ACTIVITY);
       return;
     }
-    const since = activeShift.started_at;
+    const since = myShift.started_at;
     const [medLogs, intakeLogs, flags] = await Promise.all([
       supabase
         .from('medication_log')
@@ -405,7 +432,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         })),
       flagCount: (flags.data ?? []).length,
     });
-  }, [patientId, activeShift]);
+  }, [patientId, myShift]);
 
   useEffect(() => {
     refreshShiftActivity();
@@ -417,7 +444,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         refreshHandoffNote(),
         refreshFlags(),
         refreshLastStatus(),
-        refreshActiveShift(),
+        refreshActiveShifts(),
         refreshActiveSleep(),
         refreshActiveActivities(),
         refreshLastEndedShift(),
@@ -426,7 +453,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       refreshHandoffNote,
       refreshFlags,
       refreshLastStatus,
-      refreshActiveShift,
+      refreshActiveShifts,
       refreshActiveSleep,
       refreshActiveActivities,
       refreshLastEndedShift,
@@ -439,15 +466,19 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     refreshAll().finally(() => setLoading(false));
   }, [patientId, refreshAll]);
 
+  // Someone else already being on shift is not a blocker (see
+  // refreshActiveShifts); starting a *second* shift for myself is, since
+  // that would double-count my own hours and give me two rows to end.
   const startShift = useCallback(async () => {
     if (!patientId || !userId) return { error: 'Not ready yet' };
+    if (myShift) return { error: 'You already have a shift running' };
     const { error } = await supabase
       .from('shift')
       .insert({ patient_id: patientId, caretaker_id: userId });
     if (error) return { error: error.message };
-    await refreshActiveShift();
+    await refreshActiveShifts();
     return { error: null };
-  }, [patientId, userId, refreshActiveShift]);
+  }, [patientId, userId, myShift, refreshActiveShifts]);
 
   const draftHandoffSummary = useCallback(() => buildShiftSummary(shiftActivity), [shiftActivity]);
 
@@ -646,12 +677,14 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     [lastEndedShift, refreshLastEndedShift]
   );
 
+  // Ends my own shift only — never anyone else's, even when several overlap
+  // (RLS enforces the same rule for non-primary caretakers).
   const endShift = useCallback(
     async (summary: string) => {
-      if (!patientId || !userId || !activeShift) return { error: 'No active shift' };
+      if (!patientId || !userId || !myShift) return { error: 'No active shift' };
       const { error: noteError } = await supabase.from('handoff_note').insert({
         patient_id: patientId,
-        shift_id: activeShift.id,
+        shift_id: myShift.id,
         author_id: userId,
         summary,
       });
@@ -660,13 +693,13 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       const { error: shiftError } = await supabase
         .from('shift')
         .update({ ended_at: new Date().toISOString() })
-        .eq('id', activeShift.id);
+        .eq('id', myShift.id);
       if (shiftError) return { error: shiftError.message };
 
-      await Promise.all([refreshActiveShift(), refreshHandoffNote(), refreshLastEndedShift()]);
+      await Promise.all([refreshActiveShifts(), refreshHandoffNote(), refreshLastEndedShift()]);
       return { error: null };
     },
-    [patientId, userId, activeShift, refreshActiveShift, refreshHandoffNote, refreshLastEndedShift]
+    [patientId, userId, myShift, refreshActiveShifts, refreshHandoffNote, refreshLastEndedShift]
   );
 
   return {
@@ -674,12 +707,13 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     handoffNote,
     openFlags,
     lastStatus,
-    activeShift,
+    myShift,
+    otherActiveShifts,
     activeSleep,
     activeActivities,
     lastEndedShift,
-    isMyShift: !!activeShift && !!userId && activeShift.caretaker_id === userId,
-    shiftSummary: activeShift ? buildShiftSummary(shiftActivity, { cap: SHIFT_SUMMARY_DISPLAY_CAP }) : null,
+    isMyShift: !!myShift,
+    shiftSummary: myShift ? buildShiftSummary(shiftActivity, { cap: SHIFT_SUMMARY_DISPLAY_CAP }) : null,
     refreshAll,
     refreshShiftActivity,
     startShift,
