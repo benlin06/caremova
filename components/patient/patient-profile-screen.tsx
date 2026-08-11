@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
+import { useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,7 +20,7 @@ import { Toast } from '@/components/ui/toast';
 import { Colors } from '@/constants/theme';
 import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useCareTeam } from '@/hooks/use-care-team';
+import { useCareTeam, type CareTeamMember } from '@/hooks/use-care-team';
 import { useFlagPresets, type FlagPreset } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
@@ -30,7 +31,7 @@ import { parseConditions } from '@/lib/conditions';
 import { useResponsiveLayout } from '@/lib/responsive';
 import { computeAge, formatDob } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
-import { assignableRoles, ROLE_LABEL } from '@/lib/roles';
+import { assignableRoles, canRemoveMember, ROLE_LABEL } from '@/lib/roles';
 import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
 
 function initials(name: string) {
@@ -104,8 +105,9 @@ export function PatientProfileScreen() {
     refetch: refetchTeam,
     leaveCareTeam,
     transferPrimaryCaretaker,
+    removeMember,
   } = useCareTeam(patient.id);
-  const { role: myRole, refetch: refetchMyRole } = useMyRole(patient.id);
+  const { role: myRole, loading: myRoleLoading, refetch: refetchMyRole } = useMyRole(patient.id);
   const canInvite = myRole === 'primary_caretaker' || myRole === 'family_admin';
   const isPrimary = myRole === 'primary_caretaker';
   const {
@@ -147,6 +149,7 @@ export function PatientProfileScreen() {
   const [leavingTeam, setLeavingTeam] = useState(false);
   const [transferVisible, setTransferVisible] = useState(false);
   const [deleteVisible, setDeleteVisible] = useState(false);
+  const [removingMember, setRemovingMember] = useState<CareTeamMember | null>(null);
   const [presetSheetVisible, setPresetSheetVisible] = useState(false);
   // Non-null when the preset sheet was opened by tapping an existing preset
   // (edit) rather than "+ Add" (create).
@@ -195,6 +198,42 @@ export function PatientProfileScreen() {
     }
     return result;
   };
+
+  const handleRemoveConfirm = async () => {
+    if (!removingMember) return;
+    const member = removingMember;
+    setRemovingMember(null);
+    const result = await removeMember(member.id);
+    if (result.error) {
+      showToast(result.error);
+      return;
+    }
+    await refetchTeam();
+    showToast(`${member.name} removed from the care team`);
+  };
+
+  // A patient whose only member is its creator. That's every patient the
+  // moment it's created (create_patient() always makes the caller primary —
+  // 20260811000000_create_patient_always_primary.sql), and it's the state
+  // where "hand this team to someone else" is a two-step job: there's nobody
+  // to transfer to yet. The Transfer link below only appears once there is,
+  // so without this the intent has nowhere to land.
+  const soloPrimary = isPrimary && !teamLoading && transferCandidates.length === 0;
+
+  // Deep link from the post-creation handoff prompt ("Invite Someone" in
+  // PatientCreatedBody): the tab tree remounts on creation, so the intent
+  // travels as a route param rather than as state. Guarded by a ref because
+  // this tab stays mounted — reopening it after closing the invite sheet
+  // must not reopen the sheet.
+  const { invite: inviteParam } = useLocalSearchParams<{ invite?: string }>();
+  const inviteParamHandled = useRef(false);
+  // Waits for the role to resolve: canInvite is false for a frame while
+  // my_role() is in flight, and consuming the param then would swallow it.
+  useEffect(() => {
+    if (inviteParam !== '1' || inviteParamHandled.current || myRoleLoading) return;
+    inviteParamHandled.current = true;
+    if (canInvite) setInviteVisible(true);
+  }, [inviteParam, canInvite, myRoleLoading]);
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
@@ -378,7 +417,23 @@ export function PatientProfileScreen() {
                   </View>
                   <Text style={[styles.rowTitle, { color: text }]}>{member.name}</Text>
                 </View>
-                <Text style={[styles.rowMeta, { color: muted }]}>{ROLE_LABEL[member.role]}</Text>
+                <View style={styles.memberTrailing}>
+                  <Text style={[styles.rowMeta, { color: muted }]}>{ROLE_LABEL[member.role]}</Text>
+                  {/* Emergency removal. Shown to the primary_caretaker on
+                      anyone, and — new in
+                      20260811010000_family_admin_remove_member.sql — to a
+                      family_admin on anyone but the primary_caretaker, so a
+                      dismissed caretaker's access can be cut without waiting
+                      for the primary caretaker to be reachable. */}
+                  {canRemoveMember(myRole, member, user.id) && (
+                    <Pressable
+                      onPress={() => setRemovingMember(member)}
+                      hitSlop={8}
+                      accessibilityLabel={`Remove ${member.name} from the care team`}>
+                      <IconSymbol name="xmark" size={16} color={muted} />
+                    </Pressable>
+                  )}
+                </View>
               </View>
             ))
           )}
@@ -390,6 +445,13 @@ export function PatientProfileScreen() {
               <Pressable onPress={() => setTransferVisible(true)} hitSlop={8}>
                 <Text style={[styles.teamLinkText, { color: accent }]}>Transfer Primary Caretaker</Text>
               </Pressable>
+            )}
+            {soloPrimary && (
+              <Text style={[styles.teamHint, { color: muted }]}>
+                You&apos;re the only person on this care team. If someone else should run it, invite
+                them above — Transfer Primary Caretaker appears here once there&apos;s someone to
+                hand it to.
+              </Text>
             )}
             {myRole === 'primary_caretaker' ? (
               // A primary_caretaker can never leave (that would orphan the
@@ -535,6 +597,19 @@ export function PatientProfileScreen() {
         destructive
         onCancel={() => setLeaveConfirmVisible(false)}
         onConfirm={handleLeaveConfirm}
+      />
+      <ConfirmDialog
+        visible={!!removingMember}
+        title={removingMember ? `Remove ${removingMember.name}?` : ''}
+        message={
+          removingMember
+            ? `${removingMember.name} loses access to ${patient.name}'s information immediately. Anything they already logged stays on the record. They can be invited back later by the primary caretaker.`
+            : ''
+        }
+        confirmLabel="Remove"
+        destructive
+        onCancel={() => setRemovingMember(null)}
+        onConfirm={handleRemoveConfirm}
       />
       <TransferPrimarySheet
         visible={transferVisible}
@@ -710,5 +785,15 @@ const styles = StyleSheet.create({
   teamLinkText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  teamHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  memberTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
 });

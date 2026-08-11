@@ -1,17 +1,19 @@
 {
   "expo": {
-    "name": "CareThread",
-    "slug": "CareThread",
+    "name": "Caremova",
+    "slug": "caremova",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "carethread",
+    "scheme": "caremova",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.caremova.app"
     },
     "android": {
+      "package": "com.caremova.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PatientCreateFields } from '@/components/patient/patient-create-fields';
+import { PatientCreatedSheet } from '@/components/patient/patient-created-sheet';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import type { MyPatientMembership } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
@@ -16,7 +17,7 @@ import { useResponsiveLayout } from '@/lib/responsive';
 import { supabase } from '@/lib/supabase';
 
 type CreatePatientScreenProps = {
-  onCreated: () => void;
+  onCreated: () => void | Promise<void>;
   archivedPatients?: MyPatientMembership[];
 };
 
@@ -69,7 +70,14 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
   const [values, setValues] = useState<PatientCreateValues>(EMPTY_PATIENT_CREATE_VALUES);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Set once creation succeeds. onCreated() is deliberately NOT called yet:
+  // it resolves the patient context, which swaps this whole screen out for
+  // the tab tree (lib/patient-context.tsx), so anything shown after it would
+  // never be seen. The handoff prompt goes up first and calls onCreated()
+  // when the user has answered it.
+  const [createdName, setCreatedName] = useState<string | null>(null);
 
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
@@ -84,13 +92,27 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
   const handleCreate = async () => {
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await createPatient(values);
+    const { data, error } = await createPatient(values);
     setSubmitting(false);
-    if (error) {
-      setErrorMessage(error);
+    if (error || !data) {
+      setErrorMessage(error ?? 'Could not create the patient.');
       return;
     }
-    onCreated();
+    setCreatedName(data.name);
+  };
+
+  // Both handoff-prompt answers have to await onCreated() before doing
+  // anything else: until the patient context has refetched there is no tab
+  // tree to navigate into.
+  const handleCreatedDismiss = async () => {
+    setCreatedName(null);
+    await onCreated();
+  };
+
+  const handleCreatedInvite = async () => {
+    setCreatedName(null);
+    await onCreated();
+    router.push({ pathname: '/patient', params: { invite: '1' } });
   };
 
   if (mode === 'choice') {
@@ -182,6 +204,12 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
           )}
         </Pressable>
       </ScrollView>
+      <PatientCreatedSheet
+        visible={!!createdName}
+        patientName={createdName ?? ''}
+        onInvite={handleCreatedInvite}
+        onDismiss={handleCreatedDismiss}
+      />
     </View>
   );
 }

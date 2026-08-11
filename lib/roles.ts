@@ -20,3 +20,27 @@ export function assignableRoles(myRole: MembershipRole | null): MembershipRole[]
   if (myRole === 'family_admin') return ['family'];
   return [];
 }
+
+// Mirrors membership_delete's USING clause
+// (20260811010000_family_admin_remove_member.sql) so the UI only offers a
+// Remove control where the delete would actually land. RLS is what enforces
+// it; this is what stops the app from showing a button that silently does
+// nothing.
+//
+// Note the asymmetry with assignableRoles above, which is the whole point of
+// that migration: a family_admin can remove a caretaker but can never invite
+// one back. Removing someone in an emergency and hiring someone are
+// different decisions, and only the second one is the primary caretaker's
+// alone.
+export function canRemoveMember(
+  myRole: MembershipRole | null,
+  target: { role: MembershipRole; userId: string },
+  myUserId: string
+): boolean {
+  // Removing yourself is "Leave Care Team" (leave_care_team()), which marks
+  // the row revoked instead of deleting it, so the roster keeps its history.
+  if (target.userId === myUserId) return false;
+  if (myRole === 'primary_caretaker') return true;
+  if (myRole === 'family_admin') return target.role !== 'primary_caretaker';
+  return false;
+}

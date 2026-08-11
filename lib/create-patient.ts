@@ -1,4 +1,3 @@
-import type { MembershipRole } from '@/hooks/use-care-team';
 import type { Patient } from '@/hooks/use-patient';
 import { parseConditions, serializeConditions } from '@/lib/conditions';
 import { supabase } from '@/lib/supabase';
@@ -14,10 +13,6 @@ export type PatientCreateValues = {
   name: string;
   dob: string | null;
   primaryConditions: string;
-  // The role the *creator* takes on the new team. See
-  // 20260810010000_create_patient_role_and_contacts.sql for why anything
-  // other than primary_caretaker leaves the team unable to invite.
-  role: MembershipRole;
   emergencyContactName: string;
   emergencyContactPhone: string;
   primaryDoctorName: string;
@@ -28,7 +23,6 @@ export const EMPTY_PATIENT_CREATE_VALUES: PatientCreateValues = {
   name: '',
   dob: null,
   primaryConditions: '',
-  role: 'primary_caretaker',
   emergencyContactName: '',
   emergencyContactPhone: '',
   primaryDoctorName: '',
@@ -40,6 +34,13 @@ export const EMPTY_PATIENT_CREATE_VALUES: PatientCreateValues = {
 // same JSON-array shape EditPatientSheet writes (see lib/conditions.ts), so
 // a patient created here doesn't need re-saving before its conditions render
 // as tags.
+//
+// There is no role argument. create_patient() always makes the caller the
+// new patient's primary_caretaker — see
+// 20260811000000_create_patient_always_primary.sql for why picking a
+// different role here used to orphan the team. Handing the team to someone
+// else is a transfer after the fact (PatientCreatedSheet offers it straight
+// away), not a choice at creation time.
 export async function createPatient(
   values: PatientCreateValues
 ): Promise<{ data: Patient | null; error: string | null }> {
@@ -50,7 +51,6 @@ export async function createPatient(
     p_name: name,
     p_dob: values.dob || null,
     p_primary_conditions: serializeConditions(parseConditions(values.primaryConditions)),
-    p_role: values.role,
     p_emergency_contact_name: values.emergencyContactName.trim() || null,
     p_emergency_contact_phone: values.emergencyContactPhone.trim() || null,
     p_primary_doctor_name: values.primaryDoctorName.trim() || null,

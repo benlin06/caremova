@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import {
   addDays,
   formatDayHeading,
+  formatSlotDayTime,
   formatSlotLength,
   formatSlotTimeRange,
   formatWeekRange,
@@ -23,6 +24,7 @@ import {
   weekDays,
 } from '@/lib/calendar';
 import { usePatientContext } from '@/lib/patient-context';
+import { findClaimConflicts, type ConflictSlot } from '@/lib/scheduled-shift-conflicts';
 import { useResponsiveLayout } from '@/lib/responsive';
 
 // Only these two roles work shifts, so only they can post or claim slots —
@@ -130,6 +132,13 @@ export function ShiftCalendarScreen() {
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [sheetDay, setSheetDay] = useState<Date | null>(null);
   const [deleting, setDeleting] = useState<ScheduledShift | null>(null);
+  // A claim held up by an overlap with something this caretaker already
+  // agreed to cover. Held rather than cancelled — the warning exists to be
+  // acknowledged, not to overrule them (see lib/scheduled-shift-conflicts).
+  const [claimConflict, setClaimConflict] = useState<{
+    slot: ScheduledShift;
+    clashes: ConflictSlot[];
+  } | null>(null);
 
   const days = useMemo(() => weekDays(anchor), [anchor]);
   const rangeStartIso = useMemo(() => startOfWeek(anchor).toISOString(), [anchor]);
@@ -169,14 +178,27 @@ export function ShiftCalendarScreen() {
 
   const openCount = shifts.filter((slot) => !slot.caretakerId).length;
 
-  const handleToggleClaim = async (slot: ScheduledShift) => {
-    const claiming = !slot.caretakerId;
+  const applyClaim = async (slot: ScheduledShift, claiming: boolean) => {
     const { error: actionError } = await setClaim(slot.id, claiming);
     if (actionError) {
       showToast(actionError);
       return;
     }
     showToast(claiming ? 'Shift claimed' : 'Shift released');
+  };
+
+  const handleToggleClaim = async (slot: ScheduledShift) => {
+    const claiming = !slot.caretakerId;
+    // Releasing can't clash with anything, so only the claim direction pays
+    // for the check.
+    if (claiming) {
+      const clashes = await findClaimConflicts(user.id, slot);
+      if (clashes.length > 0) {
+        setClaimConflict({ slot, clashes });
+        return;
+      }
+    }
+    await applyClaim(slot, claiming);
   };
 
   return (
@@ -307,6 +329,31 @@ export function ShiftCalendarScreen() {
           const result = await addShift(shift);
           if (!result.error) showToast(shift.claim ? 'Shift scheduled' : 'Open slot posted');
           return result;
+        }}
+      />
+      <ConfirmDialog
+        visible={!!claimConflict}
+        title="You're already booked then"
+        message={
+          claimConflict
+            ? `This overlaps ${claimConflict.clashes
+                .map(
+                  (clash) =>
+                    `${formatSlotDayTime(clash.startsAt)} ${formatSlotTimeRange(
+                      clash.startsAt,
+                      clash.endsAt
+                    )}${clash.patientName ? ` for ${clash.patientName}` : ''}`
+                )
+                .join(', ')}. Claim it anyway?`
+            : ''
+        }
+        confirmLabel="Claim Anyway"
+        onCancel={() => setClaimConflict(null)}
+        onConfirm={async () => {
+          if (!claimConflict) return;
+          const slot = claimConflict.slot;
+          setClaimConflict(null);
+          await applyClaim(slot, true);
         }}
       />
       <ConfirmDialog

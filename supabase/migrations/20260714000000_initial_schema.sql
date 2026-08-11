@@ -1,4 +1,4 @@
--- CareThread initial schema
+-- Caremova initial schema
 -- Tables, enums, RLS policies, auth trigger, and helper RPCs.
 --
 -- Role permission matrix (enforced entirely via RLS):

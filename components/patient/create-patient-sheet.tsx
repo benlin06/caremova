@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PatientCreateFields } from '@/components/patient/patient-create-fields';
+import { PatientCreatedBody } from '@/components/patient/patient-created-sheet';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import type { Patient } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
@@ -14,19 +15,29 @@ import {
 type CreatePatientSheetProps = {
   visible: boolean;
   onClose: () => void;
-  onCreated: (patient: Patient) => void | Promise<void>;
+  // `invite` is the answer to the handoff prompt this sheet shows once the
+  // patient exists — true means "take me to the Care Team so I can invite
+  // whoever should run this". The caller owns that navigation because
+  // onCreated() also refetches the patient list, which remounts the tab tree.
+  onCreated: (patient: Patient, options: { invite: boolean }) => void | Promise<void>;
 };
 
 // Same fields/RPC as components/shift/create-patient-screen.tsx (the
 // zero-patients onboarding flow), rendered from the same
 // PatientCreateFields — create_patient() has no "only if the caller has no
 // patients yet" gate, so it's safe to call again here for an existing user
-// adding an additional patient. The caller's role on the new team is theirs
-// to pick in the form, defaulting to primary_caretaker.
+// adding an additional patient. The caller always becomes the new patient's
+// primary caretaker (20260811000000_create_patient_always_primary.sql);
+// handing that off is offered right afterwards, in place, via
+// PatientCreatedBody.
 export function CreatePatientSheet({ visible, onClose, onCreated }: CreatePatientSheetProps) {
   const [values, setValues] = useState<PatientCreateValues>(EMPTY_PATIENT_CREATE_VALUES);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // The just-created patient, while the handoff prompt is up. onCreated()
+  // isn't called until the user answers it — it remounts the tab tree, so
+  // this sheet wouldn't survive to ask.
+  const [created, setCreated] = useState<Patient | null>(null);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -38,6 +49,7 @@ export function CreatePatientSheet({ visible, onClose, onCreated }: CreatePatien
       setValues(EMPTY_PATIENT_CREATE_VALUES);
       setErrorMessage(null);
       setSubmitting(false);
+      setCreated(null);
     }
   }, [visible]);
 
@@ -50,8 +62,23 @@ export function CreatePatientSheet({ visible, onClose, onCreated }: CreatePatien
       setErrorMessage(error ?? 'Could not create the patient.');
       return;
     }
-    await onCreated(data);
+    setCreated(data);
   };
+
+  if (created) {
+    return (
+      // No onClose escape hatch here: the patient already exists, so
+      // dismissing without answering would leave the caller's list stale
+      // until the next refetch. "I'll do this later" is the dismissal.
+      <BottomSheet visible={visible} onClose={() => onCreated(created, { invite: false })}>
+        <PatientCreatedBody
+          patientName={created.name}
+          onInvite={() => onCreated(created, { invite: true })}
+          onDismiss={() => onCreated(created, { invite: false })}
+        />
+      </BottomSheet>
+    );
+  }
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>

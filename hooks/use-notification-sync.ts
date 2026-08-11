@@ -24,7 +24,7 @@ type SyncArgs = {
   permission: PermissionStatus;
 };
 
-const OVERDUE_NOTIFIED_KEY = 'carethread.overdue-notified';
+const OVERDUE_NOTIFIED_KEY = 'caremova.overdue-notified';
 
 function startOfTodayIso() {
   const d = new Date();

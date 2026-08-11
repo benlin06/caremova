@@ -82,5 +82,26 @@ export function useCareTeam(patientId: string | null) {
     []
   );
 
-  return { members, loading, refetch, leaveCareTeam, transferPrimaryCaretaker };
+  // Emergency removal — a caretaker who was dismissed, or anyone whose
+  // access needs to stop today. A plain delete rather than an RPC, because
+  // unlike leaving or transferring there's no multi-row invariant to hold:
+  // membership_delete (20260811010000_family_admin_remove_member.sql) says
+  // in one expression exactly who may remove whom, including the two rows
+  // a family_admin must never touch (the primary_caretaker's, and their
+  // own). canRemoveMember() in lib/roles.ts mirrors it for the UI; this
+  // call is what actually decides.
+  const removeMember = useCallback(async (membershipId: string) => {
+    const { error, count } = await supabase
+      .from('patient_membership')
+      .delete({ count: 'exact' })
+      .eq('id', membershipId);
+    if (error) return { error: error.message };
+    // RLS turns a forbidden delete into a successful no-op, so a zero count
+    // is the only signal that the policy refused. Without this the UI would
+    // report "Removed X" and then show X still on the team after a refetch.
+    if (count === 0) return { error: "You don't have permission to remove that member." };
+    return { error: null };
+  }, []);
+
+  return { members, loading, refetch, leaveCareTeam, transferPrimaryCaretaker, removeMember };
 }

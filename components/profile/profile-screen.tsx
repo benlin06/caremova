@@ -220,16 +220,19 @@ export function ProfileScreen() {
       <CreatePatientSheet
         visible={createPatientVisible}
         onClose={() => setCreatePatientVisible(false)}
-        onCreated={async (newPatient: Patient) => {
+        onCreated={async (newPatient: Patient, { invite }) => {
           // refetchPatients() sets the shared patientLoading flag, which
           // makes PatientProvider (lib/patient-context.tsx) unmount this
           // whole tab tree behind a spinner until it resolves, then remount
           // at the initial route — same as handleLeaveConfirm above, which
           // is why that one has no success toast either: anything shown on
           // this screen right before/after the await won't survive it.
+          // That remount is also why the handoff prompt's "Invite Someone"
+          // navigates from here rather than from inside the sheet.
           setCreatePatientVisible(false);
           await refetchPatients();
           switchPatient(newPatient.id);
+          if (invite) router.push({ pathname: '/patient', params: { invite: '1' } });
         }}
       />
       <ConfirmDialog

@@ -57,6 +57,18 @@ export function formatWeekRange(weekStart: Date): string {
   return `${startLabel} – ${endLabel}`;
 }
 
+// Which day a slot falls on, said the way someone would say it out loud:
+// "Today", "Tomorrow", then the weekday. Used away from the calendar grid
+// (the Shift tab's coverage notice, conflict warnings), where there are no
+// day columns to give a bare time its date.
+export function formatSlotDayTime(startIso: string): string {
+  const start = new Date(startIso);
+  const today = startOfDay(new Date());
+  if (isSameDay(start, today)) return 'Today';
+  if (isSameDay(start, addDays(today, 1))) return 'Tomorrow';
+  return start.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
 // e.g. "8:00 AM – 4:00 PM", with the end date spelled out when the slot runs
 // past midnight (an overnight shift is normal here, and "8:00 PM – 6:00 AM"
 // alone reads as a ten-hour gap backwards).

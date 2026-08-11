@@ -1,30 +1,14 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DateField } from '@/components/ui/date-field';
-import type { MembershipRole } from '@/hooks/use-care-team';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { PatientCreateValues } from '@/lib/create-patient';
-import { ROLE_LABEL } from '@/lib/roles';
 
 type PatientCreateFieldsProps = {
   values: PatientCreateValues;
   onChange: (patch: Partial<PatientCreateValues>) => void;
   disabled?: boolean;
 };
-
-// What each role means for the person creating the patient — spelled out
-// because the choice is not reversible from inside the app for three of the
-// four options (only a primary_caretaker can invite anyone at all, so a
-// creator who picks something else has no way to grow the team; see the note
-// in 20260810010000_create_patient_role_and_contacts.sql).
-const ROLE_HINT: Record<MembershipRole, string> = {
-  primary_caretaker: 'Full access. Invite the rest of the team, edit the patient, manage meds.',
-  caretaker: 'Log care and work shifts. Cannot invite anyone or edit patient details.',
-  family_admin: 'Read-only on care records; can invite family members.',
-  family: 'Read-only. Cannot invite anyone.',
-};
-
-const ROLE_OPTIONS: MembershipRole[] = ['primary_caretaker', 'caretaker', 'family_admin', 'family'];
 
 function Field({
   label,
@@ -53,7 +37,6 @@ export function PatientCreateFields({ values, onChange, disabled }: PatientCreat
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
   const surface = useThemeColor({}, 'surface');
-  const accent = useThemeColor({}, 'accent');
 
   const inputStyle = [styles.input, { color: text, borderColor: border, backgroundColor: surface }];
 
@@ -88,51 +71,23 @@ export function PatientCreateFields({ values, onChange, disabled }: PatientCreat
         />
       </Field>
 
-      {/* Rendered as full-width rows rather than PillSelect chips: each
-          option carries a sentence of consequence, which chips have nowhere
-          to put. */}
-      <Field label="Your Role">
-        <View style={[styles.roleCard, { borderColor: border, backgroundColor: surface }]}>
-          {ROLE_OPTIONS.map((role, i) => {
-            const selected = values.role === role;
-            return (
-              <Pressable
-                key={role}
-                onPress={() => onChange({ role })}
-                disabled={disabled}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                style={({ pressed }) => [
-                  styles.roleRow,
-                  i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
-                  (pressed || disabled) && styles.dim,
-                ]}>
-                <View
-                  style={[
-                    styles.radio,
-                    { borderColor: selected ? accent : border },
-                    selected && { borderWidth: 6 },
-                  ]}
-                />
-                <View style={styles.roleText}>
-                  <Text style={[styles.roleLabel, { color: text }]}>
-                    {ROLE_LABEL[role]}
-                    {role === 'primary_caretaker' ? ' · default' : ''}
-                  </Text>
-                  <Text style={[styles.roleHint, { color: muted }]}>{ROLE_HINT[role]}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-        {values.role !== 'primary_caretaker' && (
-          <Text style={[styles.roleWarning, { color: muted }]}>
-            This patient will have no primary caretaker. Only a primary caretaker can invite the
-            rest of the team or edit patient details, so you won&apos;t be able to add anyone from
-            here afterwards.
-          </Text>
-        )}
-      </Field>
+      {/* Not a picker. Creating a patient makes you its primary caretaker,
+          full stop — create_patient() no longer takes a role, because a
+          creator who chose anything else left the team with nobody able to
+          invite, edit or promote (see
+          20260811000000_create_patient_always_primary.sql). Stating the
+          outcome plus the way out of it is more useful here than four
+          radio buttons, three of which were traps. */}
+      <View style={[styles.roleNote, { borderColor: border, backgroundColor: surface }]}>
+        <Text style={[styles.roleNoteTitle, { color: text }]}>
+          You&apos;ll be the primary caretaker
+        </Text>
+        <Text style={[styles.roleNoteBody, { color: muted }]}>
+          That means you can invite the rest of the team, edit patient details and manage
+          medications. If someone else runs this care team, invite them and hand the role over —
+          we&apos;ll offer that as soon as this patient is created.
+        </Text>
+      </View>
 
       <Field label="Emergency Contact (optional)">
         <TextInput
@@ -199,42 +154,18 @@ const styles = StyleSheet.create({
   multiline: {
     minHeight: 76,
   },
-  roleCard: {
+  roleNote: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 12,
-    overflow: 'hidden',
+    padding: 14,
+    gap: 4,
   },
-  roleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  radio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    marginTop: 2,
-  },
-  roleText: {
-    flexShrink: 1,
-    gap: 2,
-  },
-  roleLabel: {
+  roleNoteTitle: {
     fontSize: 15,
     fontWeight: '600',
   },
-  roleHint: {
+  roleNoteBody: {
     fontSize: 13,
-    lineHeight: 17,
-  },
-  roleWarning: {
-    fontSize: 13,
-    lineHeight: 17,
-  },
-  dim: {
-    opacity: 0.6,
+    lineHeight: 18,
   },
 });

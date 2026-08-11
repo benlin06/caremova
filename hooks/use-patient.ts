@@ -45,7 +45,7 @@ type MembershipRow = {
 };
 
 function activePatientStorageKey(userId: string) {
-  return `carethread.activePatientId.${userId}`;
+  return `caremova.activePatientId.${userId}`;
 }
 
 const PATIENT_COLUMNS =

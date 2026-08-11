@@ -91,7 +91,7 @@ export function InviteSheet({ visible, allowedRoles, onClose, onInvite }: Invite
         {needsSignup && (
           <View style={[styles.notice, { backgroundColor: warningSoft }]}>
             <Text style={[styles.noticeText, { color: warning }]}>
-              This person doesn&apos;t have a CareThread account yet. Ask them to sign up, then try inviting them
+              This person doesn&apos;t have a Caremova account yet. Ask them to sign up, then try inviting them
               again.
             </Text>
           </View>

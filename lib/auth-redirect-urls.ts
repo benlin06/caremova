@@ -2,7 +2,7 @@ import * as Linking from 'expo-linking';
 
 // Where the links Supabase emails out should land. Linking.createURL resolves
 // to http://localhost:8081/… (or the deployed origin) on web, and
-// carethread://… on native.
+// caremova://… on native.
 //
 // Both of these have to also be listed as allowed redirect URLs in the
 // Supabase dashboard (Authentication → URL Configuration) or Supabase falls

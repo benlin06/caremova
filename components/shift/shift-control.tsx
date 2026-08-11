@@ -11,7 +11,9 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 import type { FlagPreset } from '@/hooks/use-flag-presets';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { ActiveShift, CheckInStatus, Severity, SleepSession } from '@/hooks/use-shift-screen';
+import type { CoverageSlot } from '@/hooks/use-shift-coverage';
 import type { MedicationToday } from '@/hooks/use-todays-medications';
+import { formatSlotTimeRange } from '@/lib/calendar';
 import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 
 type ShiftControlProps = {
@@ -20,6 +22,10 @@ type ShiftControlProps = {
   // stands in the way of starting mine — see otherActiveShifts.
   myShift: ActiveShift | null;
   otherActiveShifts: ActiveShift[];
+  // The calendar slot I claimed that covers right now (or starts within the
+  // hour), if any. See useShiftCoverage — a claimed slot and the shift it
+  // stands for used to be two unconnected screens.
+  scheduledSlot: CoverageSlot | null;
   medications: MedicationToday[];
   medicationsLoading: boolean;
   refetchMedications: () => void;
@@ -62,6 +68,7 @@ export function ShiftControl({
   userId,
   myShift,
   otherActiveShifts,
+  scheduledSlot,
   medications,
   medicationsLoading,
   refetchMedications,
@@ -118,9 +125,23 @@ export function ShiftControl({
       </View>
     ) : null;
 
+  // What the claimed slot means depends on whether the shift has started.
+  // Before: it's the reason the button is there, and it names the hours the
+  // caretaker agreed to — so it sits above Start Shift as its label, not as
+  // a separate card somewhere else on the screen. After: it's the plan the
+  // running shift is being measured against, which is worth one quiet line
+  // and nothing more.
+  const scheduledNote = scheduledSlot ? (
+    <Text style={[styles.scheduledNote, { color: myShift ? muted : accent }]}>
+      {myShift ? 'Scheduled' : "You're scheduled"} ·{' '}
+      {formatSlotTimeRange(scheduledSlot.startsAt, scheduledSlot.endsAt)}
+    </Text>
+  ) : null;
+
   if (!myShift) {
     return (
       <View style={styles.startWrap}>
+        {scheduledNote}
         <Pressable
           onPress={async () => {
             setStarting(true);
@@ -152,6 +173,7 @@ export function ShiftControl({
       <Text style={[styles.timer, { color: muted }]}>
         On shift · {formatDuration(myShift.started_at)}
       </Text>
+      {scheduledNote}
       {othersNote}
 
       {/* Five actions, but they aren't five of a kind: four are "record
@@ -311,6 +333,11 @@ const styles = StyleSheet.create({
   },
   othersNoteText: {
     fontSize: 13,
+    textAlign: 'center',
+  },
+  scheduledNote: {
+    fontSize: 14,
+    fontWeight: '600',
     textAlign: 'center',
   },
   active: {

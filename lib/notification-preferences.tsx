@@ -27,7 +27,7 @@ type NotificationPreferences = {
   shiftAlerts: boolean;
 };
 
-const STORAGE_KEY = 'carethread.notification-preferences';
+const STORAGE_KEY = 'caremova.notification-preferences';
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   medicationReminders: false,

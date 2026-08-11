@@ -136,7 +136,7 @@ export default function SignInScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.form}>
-        <Text style={styles.title}>CareThread</Text>
+        <Text style={styles.title}>Caremova</Text>
 
         {confirmationSentTo ? (
           <>

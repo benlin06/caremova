@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActiveActivitiesCard } from '@/components/shift/active-activities-card';
 import { CareTeamStrip } from '@/components/shift/care-team-strip';
+import { CoverageCard } from '@/components/shift/coverage-card';
 import { FlagsList } from '@/components/shift/flags-list';
 import { HandoffNoteCard } from '@/components/shift/handoff-note-card';
 import { LogActivitySheet } from '@/components/shift/log-activity-sheet';
@@ -19,6 +20,7 @@ import { useActivityNames } from '@/hooks/use-activity-names';
 import { useFlagPresets } from '@/hooks/use-flag-presets';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
+import { useShiftCoverage } from '@/hooks/use-shift-coverage';
 import { useShiftScreen, type ActivitySession } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
@@ -81,7 +83,19 @@ export function ShiftScreen() {
   // Quick-select chips for the activity name, built from this patient's own
   // history — so they need refetching whenever a new activity is logged.
   const { names: activityNames, refetch: refetchActivityNames } = useActivityNames(patient.id);
+  // The calendar, surfaced where the caretakers actually are: open slots
+  // nobody has claimed in the next couple of days, and my own claimed slot
+  // if it's the one happening now.
+  const {
+    openSoon,
+    myCurrentSlot,
+    refetch: refetchCoverage,
+    claimSlot,
+  } = useShiftCoverage(patient.id, user.id);
   const { message, action, showToast } = useToast();
+  // Only the roles that work shifts can claim one — same split RLS enforces
+  // in scheduled_shift_update_carers.
+  const canClaimShifts = myRole === 'primary_caretaker' || myRole === 'caretaker';
 
   // The Shift tab stays mounted when navigating away (same as
   // todays-medications-card.tsx / patient-profile-screen.tsx), so without
@@ -92,7 +106,8 @@ export function ShiftScreen() {
       refreshAll();
       refetchActivityNames();
       refetchFlagPresets();
-    }, [refreshAll, refetchActivityNames, refetchFlagPresets])
+      refetchCoverage();
+    }, [refreshAll, refetchActivityNames, refetchFlagPresets, refetchCoverage])
   );
 
   const logMedication = async (
@@ -155,10 +170,22 @@ export function ShiftScreen() {
           <View style={isTwoColumn ? styles.column : styles.stack}>
             <CareTeamStrip patientId={patient.id} />
 
+            {/* Above the shift controls, not below: an uncovered slot is
+                something to act on, and the person reading this screen is
+                the one who can. */}
+            <CoverageCard
+              slots={openSoon}
+              userId={user.id}
+              canClaim={canClaimShifts}
+              onClaim={claimSlot}
+              onToast={showToast}
+            />
+
             <ShiftControl
               userId={user.id}
               myShift={myShift}
               otherActiveShifts={otherActiveShifts}
+              scheduledSlot={myCurrentSlot}
               medications={medications.items}
               medicationsLoading={medications.loading}
               refetchMedications={medications.refetch}

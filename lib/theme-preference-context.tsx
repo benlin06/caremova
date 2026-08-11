@@ -6,7 +6,7 @@ import { useSystemColorScheme } from '@/hooks/use-system-color-scheme';
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedScheme = 'light' | 'dark';
 
-const STORAGE_KEY = 'carethread.themePreference';
+const STORAGE_KEY = 'caremova.themePreference';
 
 type ThemePreferenceContextValue = {
   preference: ThemePreference;
