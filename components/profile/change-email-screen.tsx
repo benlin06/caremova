@@ -7,6 +7,7 @@ import { Toast } from '@/components/ui/toast';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -15,6 +16,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // "Change Email" row, same pattern as Appearance/Notifications.
 export function ChangeEmailScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -58,7 +60,7 @@ export function ChangeEmailScreen() {
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Change Email" />
       <Pressable style={styles.fill} onPress={Keyboard.dismiss}>
-        <View style={styles.content}>
+        <View style={[styles.content, contentWidthStyle]}>
           <Text style={[styles.label, { color: muted }]}>Current Email</Text>
           <Text style={[styles.currentEmail, { color: text }]}>{user.email}</Text>
 

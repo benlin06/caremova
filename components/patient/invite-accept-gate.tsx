@@ -4,6 +4,7 @@ import { InviteAcceptList } from '@/components/patient/invite-accept-list';
 import type { MyPendingInvite } from '@/hooks/use-my-invites';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { supabase } from '@/lib/supabase';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 type InviteAcceptGateProps = {
   invites: MyPendingInvite[];
@@ -18,12 +19,13 @@ type InviteAcceptGateProps = {
 // which is for the primary_caretaker starting a brand-new patient record.
 export function InviteAcceptGate({ invites, onAccept, onDecline }: InviteAcceptGateProps) {
   const background = useThemeColor({}, 'background');
+  const { contentWidthStyle } = useResponsiveLayout();
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
 
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, contentWidthStyle]}>
         <Text style={[styles.title, { color: text }]}>You&apos;re invited</Text>
         <Text style={[styles.subtitle, { color: muted }]}>
           {invites.length === 1

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useNotificationPreferences } from '@/lib/notification-preferences';
+import { useResponsiveLayout } from '@/lib/responsive';
 import { openSystemSettings } from '@/lib/notifications';
 
 function ToggleRow({
@@ -54,6 +55,7 @@ function ToggleRow({
 // and a shortcut into system settings when permission isn't granted.
 export function NotificationsScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -123,7 +125,7 @@ export function NotificationsScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Notifications" />
-      <View style={styles.content}>
+      <View style={[styles.content, contentWidthStyle]}>
         <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
           <ToggleRow
             label="Medication reminders"

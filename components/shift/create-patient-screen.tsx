@@ -1,11 +1,18 @@
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PatientCreateFields } from '@/components/patient/patient-create-fields';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import type { MyPatientMembership } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import {
+  createPatient,
+  EMPTY_PATIENT_CREATE_VALUES,
+  type PatientCreateValues,
+} from '@/lib/create-patient';
+import { useResponsiveLayout } from '@/lib/responsive';
 import { supabase } from '@/lib/supabase';
 
 type CreatePatientScreenProps = {
@@ -59,13 +66,12 @@ function ArchivedPatientsList({ archivedPatients }: { archivedPatients: MyPatien
 
 export function CreatePatientScreen({ onCreated, archivedPatients = [] }: CreatePatientScreenProps) {
   const [mode, setMode] = useState<'choice' | 'create'>('choice');
-  const [name, setName] = useState('');
-  const [dob, setDob] = useState('');
-  const [primaryConditions, setPrimaryConditions] = useState('');
+  const [values, setValues] = useState<PatientCreateValues>(EMPTY_PATIENT_CREATE_VALUES);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -76,21 +82,12 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
   const danger = useThemeColor({}, 'danger');
 
   const handleCreate = async () => {
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setErrorMessage('Patient name is required.');
-      return;
-    }
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await supabase.rpc('create_patient', {
-      p_name: trimmedName,
-      p_dob: dob.trim() || null,
-      p_primary_conditions: primaryConditions.trim() || null,
-    });
+    const { error } = await createPatient(values);
     setSubmitting(false);
     if (error) {
-      setErrorMessage(error.message);
+      setErrorMessage(error);
       return;
     }
     onCreated();
@@ -99,7 +96,7 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
   if (mode === 'choice') {
     return (
       <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.content, contentWidthStyle]} keyboardShouldPersistTaps="handled">
           <ArchivedPatientsList archivedPatients={archivedPatients} />
 
           <Text style={[styles.title, { color: text }]}>Get started</Text>
@@ -114,7 +111,8 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
             <View style={styles.choiceCardText}>
               <Text style={styles.choiceCardTitle}>Create a Patient</Text>
               <Text style={styles.choiceCardSubtitle}>
-                Start a new care team — you&apos;ll be set as their primary caretaker.
+                Start a new care team — you&apos;ll pick your own role, primary caretaker by
+                default.
               </Text>
             </View>
             <IconSymbol name="chevron.right" size={20} color="#fff" />
@@ -160,34 +158,11 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
         </Text>
         <View style={styles.createHeaderSide} />
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <TextInput
-          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="Patient name"
-          placeholderTextColor={muted}
-          value={name}
-          onChangeText={setName}
-        />
-        <TextInput
-          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="Date of birth (YYYY-MM-DD)"
-          placeholderTextColor={muted}
-          value={dob}
-          onChangeText={setDob}
-        />
-        <TextInput
-          style={[
-            styles.input,
-            styles.multiline,
-            { color: text, borderColor: border, backgroundColor: surface },
-          ]}
-          placeholder="Primary conditions"
-          placeholderTextColor={muted}
-          value={primaryConditions}
-          onChangeText={setPrimaryConditions}
-          multiline
-          numberOfLines={3}
-          textAlignVertical="top"
+      <ScrollView contentContainerStyle={[styles.content, contentWidthStyle]} keyboardShouldPersistTaps="handled">
+        <PatientCreateFields
+          values={values}
+          onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
+          disabled={submitting}
         />
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
@@ -320,15 +295,6 @@ const styles = StyleSheet.create({
   waitingCardSubtitle: {
     fontSize: 13,
     lineHeight: 18,
-  },
-  input: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 15,
-  },
-  multiline: {
-    minHeight: 90,
   },
   error: {
     fontSize: 14,

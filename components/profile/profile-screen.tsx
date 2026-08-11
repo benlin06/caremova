@@ -12,6 +12,7 @@ import { useMyActiveShift } from '@/hooks/use-my-active-shift';
 import { useMyInvites } from '@/hooks/use-my-invites';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 import { supabase } from '@/lib/supabase';
 
 function initials(name: string) {
@@ -31,6 +32,7 @@ const SETTINGS_ROWS: { label: string; icon: IconSymbolName; href: '/settings-app
 
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const router = useRouter();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -66,7 +68,7 @@ export function ProfileScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}>
       <Text style={[styles.title, { color: text }]}>Profile</Text>
 

@@ -34,10 +34,12 @@ function RootNavigator() {
       <Stack.Protected guard={!session}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
-      {/* Not inside either Protected group on purpose — see the comment atop
-          app/reset-password.tsx for why it must stay reachable across the
-          session flip that happens mid-flow when a recovery link resolves. */}
+      {/* Neither of these is inside a Protected group on purpose — see the
+          comments atop app/reset-password.tsx and app/confirm-email.tsx for
+          why they must stay reachable across the session flip that happens
+          mid-flow when an emailed link resolves. */}
       <Stack.Screen name="reset-password" options={{ headerShown: false }} />
+      <Stack.Screen name="confirm-email" options={{ headerShown: false }} />
     </Stack>
   );
 }

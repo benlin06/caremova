@@ -8,6 +8,7 @@ import { Toast } from '@/components/ui/toast';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 // Split out of the old single-screen Account layout so this has room to
 // breathe (see components/profile/account-screen.tsx) — reached via its
@@ -16,6 +17,7 @@ import { usePatientContext } from '@/lib/patient-context';
 // the natural fallback right next to the direct in-app change.
 export function ChangePasswordScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -75,7 +77,7 @@ export function ChangePasswordScreen() {
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Change Password" />
       <Pressable style={styles.fill} onPress={Keyboard.dismiss}>
-        <View style={styles.content}>
+        <View style={[styles.content, contentWidthStyle]}>
           <View style={styles.section}>
             <Text style={[styles.label, { color: muted }]}>Current Password</Text>
             <PasswordInput

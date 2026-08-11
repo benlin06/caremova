@@ -287,6 +287,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   form: {
+    // Capped and centered so the form stays a form on a desktop window
+    // instead of a single row of 1400px-wide inputs. No effect on a phone,
+    // where the viewport is narrower than this anyway.
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
     paddingHorizontal: 24,
     gap: 12,
   },

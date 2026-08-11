@@ -224,20 +224,28 @@ export function ShiftControl({
             statusCheckId = statusResult.id ?? undefined;
           }
 
-          const severity: Severity = status === 'Urgent' ? 'high' : 'med';
-
           if (presets.length > 0) {
             // Named concerns replace the generic "Flagged via Check In"
             // flag below rather than adding to it: raising both would file
             // two flags for one concern. The notes ride along only when
             // there's no status check to hold them.
+            //
+            // Severity comes from the preset itself, not from the check-in
+            // status: "Fall risk" is as urgent as the primary_caretaker said
+            // it is when they defined it, and half of these are raised with
+            // no status picked at all (this sheet doubles as the plain
+            // raise-a-flag entry point). See
+            // 20260810000000_flag_preset_severity.sql.
             for (const preset of presets) {
               const description =
                 !status && notes ? `${preset.description} — ${notes}` : preset.description;
-              const flagResult = await onRaiseFlag(severity, description, statusCheckId);
+              const flagResult = await onRaiseFlag(preset.severity, description, statusCheckId);
               if (flagResult.error) return flagResult;
             }
           } else if (status === 'Concerning' || status === 'Urgent') {
+            // A statusless check-in can't reach here, so this stays derived
+            // from the status that prompted it.
+            const severity: Severity = status === 'Urgent' ? 'high' : 'med';
             const description = notes || `Flagged via Check In: ${status}`;
             const flagResult = await onRaiseFlag(severity, description, statusCheckId);
             if (flagResult.error) return flagResult;

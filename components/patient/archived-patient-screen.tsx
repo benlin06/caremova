@@ -13,6 +13,7 @@ import { useMedications } from '@/hooks/use-medications';
 import { usePatientById } from '@/hooks/use-patient';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { parseConditions } from '@/lib/conditions';
+import { useResponsiveLayout } from '@/lib/responsive';
 import { computeAge, formatDob } from '@/lib/format-time';
 import { ROLE_LABEL } from '@/lib/roles';
 import { supabase } from '@/lib/supabase';
@@ -62,6 +63,7 @@ export function ArchivedPatientScreen() {
   const router = useRouter();
 
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -121,7 +123,7 @@ export function ArchivedPatientScreen() {
           </Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}>
+        <ScrollView contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}>
           <View style={[styles.archivedBanner, { backgroundColor: warningSoft }]}>
             <Text style={[styles.archivedBannerText, { color: warning }]}>
               Archived — read-only. This patient no longer appears in anyone&apos;s active patient list.

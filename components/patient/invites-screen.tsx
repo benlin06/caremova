@@ -8,6 +8,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { useMyInvites } from '@/hooks/use-my-invites';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 // Reachable from the Profile tab's "Pending Invites" row — the "alongside"
 // half of Part A #4: a user who already has an active patient (so never
@@ -15,6 +16,7 @@ import { usePatientContext } from '@/lib/patient-context';
 // invite to a second care team that arrives later.
 export function InvitesScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const muted = useThemeColor({}, 'muted');
   const { user, refetchPatients } = usePatientContext();
@@ -46,7 +48,7 @@ export function InvitesScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Invites" />
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}>
+      <ScrollView contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}>
         {loading ? (
           <ActivityIndicator />
         ) : invites.length === 0 ? (

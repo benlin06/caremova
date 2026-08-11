@@ -21,6 +21,7 @@ import { Toast } from '@/components/ui/toast';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 function initials(name: string) {
   return name
@@ -40,6 +41,7 @@ function initials(name: string) {
 // row rather than a half-working uploader.
 export function AccountScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const router = useRouter();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -94,7 +96,7 @@ export function AccountScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+          contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
         {/* flexGrow: 1 (styles.fill) is what makes this cover the whole

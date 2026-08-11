@@ -6,12 +6,14 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 // Dedicated screen for Archived Patients, reached from a row on Profile —
 // same pattern as Appearance/Notifications/Account (components/profile/*),
 // rather than a list that grows directly inline on the Profile page.
 export function ArchivedPatientsScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const router = useRouter();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -25,7 +27,7 @@ export function ArchivedPatientsScreen() {
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Archived Patients" />
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}>
         {archivedPatients.length === 0 ? (
           <Text style={[styles.emptyText, { color: muted }]}>

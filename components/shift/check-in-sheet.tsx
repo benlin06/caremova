@@ -8,6 +8,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import type { FlagPreset } from '@/hooks/use-flag-presets';
 import type { CheckInStatus } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { getSeverityColor } from '@/lib/severity';
 import { getStatusColor } from '@/lib/status';
 
 type CheckInSheetProps = {
@@ -135,6 +136,19 @@ export function CheckInSheet({ visible, flagPresets, onClose, onConfirm }: Check
                       },
                       (pressed || submitting) && styles.dim,
                     ]}>
+                    {/* The dot carries the preset's configured severity, so
+                        the caretaker can tell a "high" flag from a "low" one
+                        before tapping it. */}
+                    <View
+                      style={[
+                        styles.presetChipDot,
+                        {
+                          backgroundColor: active
+                            ? 'rgba(255,255,255,0.85)'
+                            : getSeverityColor(colors, preset.severity),
+                        },
+                      ]}
+                    />
                     <Text style={[styles.presetChipText, { color: active ? '#fff' : text }]}>
                       {preset.label}
                     </Text>
@@ -216,10 +230,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 18,
     paddingVertical: 8,
     paddingHorizontal: 14,
+  },
+  presetChipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   presetChipText: {
     fontSize: 14,

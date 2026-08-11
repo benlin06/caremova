@@ -1,3 +1,10 @@
+// NOT ROUTED. The Messages tab was replaced by the Shift Calendar (see
+// app/(tabs)/_layout.tsx), and app/(tabs)/messages.tsx was deleted with it —
+// but nothing about messaging was torn out: the `message` table, its RLS
+// policies, the read receipts in 20260724050000_message_read_receipts.sql,
+// and every message anyone has sent are all untouched, and this screen plus
+// hooks/use-messages.ts still work as-is. Re-adding a route file that
+// renders <MessagesScreen /> is all it takes to bring the feature back.
 import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {

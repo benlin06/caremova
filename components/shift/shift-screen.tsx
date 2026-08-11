@@ -25,6 +25,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useTodaysMedications } from '@/hooks/use-todays-medications';
 import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 export function ShiftScreen() {
   const insets = useSafeAreaInsets();
@@ -34,6 +35,7 @@ export function ShiftScreen() {
   const accent = useThemeColor({}, 'accent');
   const { user, patient } = usePatientContext();
   const { role: myRole } = useMyRole(patient.id);
+  const { isTwoColumn, splitContentWidthStyle } = useResponsiveLayout();
   const [shiftCorrectionVisible, setShiftCorrectionVisible] = useState(false);
   const [activitySheetVisible, setActivitySheetVisible] = useState(false);
   // Non-null when the sheet was opened to close out an activity already in
@@ -115,73 +117,88 @@ export function ShiftScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[
+          styles.content,
+          splitContentWidthStyle,
+          { paddingBottom: insets.bottom + 32 },
+        ]}
         keyboardShouldPersistTaps="handled">
         <PatientHeader patient={patient} onPress={() => router.push('/patient')} />
 
-        <View style={styles.section}>
-          <HandoffNoteCard note={handoffNote} shiftSummary={isMyShift ? shiftSummary : null} />
-          <FlagsList flags={openFlags} />
-          <ActiveActivitiesCard
-            activities={activeActivities}
-            canEnd={isMyShift}
-            onEnd={(activity) => {
-              setEndingActivity(activity);
-              setActivitySheetVisible(true);
-            }}
-          />
-          <StatusCard lastStatus={lastStatus} />
+        {/* On a desktop-width window the screen splits: what's going on with
+            the patient on the left, what I can do about it on the right, both
+            visible without scrolling. Below the breakpoint `columns` is a
+            plain vertical stack and the order is exactly what it always was. */}
+        <View style={isTwoColumn ? styles.columns : styles.stack}>
+          <View style={isTwoColumn ? styles.column : styles.stack}>
+            <View style={styles.section}>
+              <HandoffNoteCard note={handoffNote} shiftSummary={isMyShift ? shiftSummary : null} />
+              <FlagsList flags={openFlags} />
+              <ActiveActivitiesCard
+                activities={activeActivities}
+                canEnd={isMyShift}
+                onEnd={(activity) => {
+                  setEndingActivity(activity);
+                  setActivitySheetVisible(true);
+                }}
+              />
+              <StatusCard lastStatus={lastStatus} />
+            </View>
+
+            <TodaysMedicationsCard
+              items={medications.items}
+              loading={medications.loading}
+              refetch={medications.refetch}
+            />
+          </View>
+
+          <View style={isTwoColumn ? styles.column : styles.stack}>
+            <CareTeamStrip patientId={patient.id} />
+
+            <ShiftControl
+              userId={user.id}
+              myShift={myShift}
+              otherActiveShifts={otherActiveShifts}
+              medications={medications.items}
+              medicationsLoading={medications.loading}
+              refetchMedications={medications.refetch}
+              onLogMedication={logMedication}
+              onStartShift={startShift}
+              onLogIntake={logIntake}
+              onLogStatusCheck={logStatusCheck}
+              onRaiseFlag={raiseFlag}
+              flagPresets={flagPresets}
+              draftHandoffSummary={draftHandoffSummary}
+              onEndShift={endShift}
+              onToast={showToast}
+              activeSleep={activeSleep}
+              onStartSleep={startSleep}
+              onEndSleep={endSleep}
+              onLogCompletedSleep={logCompletedSleep}
+              onLogActivity={() => {
+                setEndingActivity(null);
+                setActivitySheetVisible(true);
+              }}
+            />
+
+            {/* Correction entry point for Part A #7 — restricted to
+                primary_caretaker to match shift_update_primary's RLS, which
+                is the only role allowed to write to the shift table at all. */}
+            {myRole === 'primary_caretaker' && lastEndedShift && (
+              <Pressable
+                onPress={() => setShiftCorrectionVisible(true)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.lastShiftLink, pressed && styles.dim]}>
+                <Text style={[styles.lastShiftLinkText, { color: muted }]}>
+                  Last shift: {lastEndedShift.caretaker_name},{' '}
+                  {formatDuration(lastEndedShift.started_at, new Date(lastEndedShift.ended_at))},
+                  ended {formatRelativeShort(lastEndedShift.ended_at)}
+                </Text>
+                <Text style={[styles.lastShiftLinkAction, { color: accent }]}>Fix</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
-
-        <TodaysMedicationsCard
-          items={medications.items}
-          loading={medications.loading}
-          refetch={medications.refetch}
-        />
-        <CareTeamStrip patientId={patient.id} />
-
-        <ShiftControl
-          userId={user.id}
-          myShift={myShift}
-          otherActiveShifts={otherActiveShifts}
-          medications={medications.items}
-          medicationsLoading={medications.loading}
-          refetchMedications={medications.refetch}
-          onLogMedication={logMedication}
-          onStartShift={startShift}
-          onLogIntake={logIntake}
-          onLogStatusCheck={logStatusCheck}
-          onRaiseFlag={raiseFlag}
-          flagPresets={flagPresets}
-          draftHandoffSummary={draftHandoffSummary}
-          onEndShift={endShift}
-          onToast={showToast}
-          activeSleep={activeSleep}
-          onStartSleep={startSleep}
-          onEndSleep={endSleep}
-          onLogCompletedSleep={logCompletedSleep}
-          onLogActivity={() => {
-            setEndingActivity(null);
-            setActivitySheetVisible(true);
-          }}
-        />
-
-        {/* Correction entry point for Part A #7 — restricted to
-            primary_caretaker to match shift_update_primary's RLS, which is
-            the only role allowed to write to the shift table at all. */}
-        {myRole === 'primary_caretaker' && lastEndedShift && (
-          <Pressable
-            onPress={() => setShiftCorrectionVisible(true)}
-            hitSlop={8}
-            style={({ pressed }) => [styles.lastShiftLink, pressed && styles.dim]}>
-            <Text style={[styles.lastShiftLinkText, { color: muted }]}>
-              Last shift: {lastEndedShift.caretaker_name},{' '}
-              {formatDuration(lastEndedShift.started_at, new Date(lastEndedShift.ended_at))}, ended{' '}
-              {formatRelativeShort(lastEndedShift.ended_at)}
-            </Text>
-            <Text style={[styles.lastShiftLinkAction, { color: accent }]}>Fix</Text>
-          </Pressable>
-        )}
       </ScrollView>
       <Toast message={message} action={action} />
       <LogActivitySheet
@@ -236,6 +253,20 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: 12,
+  },
+  // The phone layout: one column, same 24px rhythm the ScrollView's own
+  // `content` gap used to provide before the two-column split was added.
+  stack: {
+    gap: 24,
+  },
+  columns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 28,
+  },
+  column: {
+    flex: 1,
+    gap: 24,
   },
   centered: {
     flex: 1,

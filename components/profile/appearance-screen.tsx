@@ -5,6 +5,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { type ThemePreference, useThemePreference } from '@/lib/theme-preference-context';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 const OPTIONS: { value: ThemePreference; label: string; description: string }[] = [
   { value: 'light', label: 'Light', description: 'Always use the light theme.' },
@@ -14,6 +15,7 @@ const OPTIONS: { value: ThemePreference; label: string; description: string }[] 
 
 export function AppearanceScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -26,7 +28,7 @@ export function AppearanceScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScreenHeader title="Appearance" />
-      <View style={styles.content}>
+      <View style={[styles.content, contentWidthStyle]}>
         <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
           {OPTIONS.map((option, i) => {
             const selected = option.value === preference;

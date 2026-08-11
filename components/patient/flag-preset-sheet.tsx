@@ -2,8 +2,13 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
-import type { FlagPreset } from '@/hooks/use-flag-presets';
+import { PillSelect } from '@/components/ui/pill-select';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { DEFAULT_PRESET_SEVERITY, type FlagPreset } from '@/hooks/use-flag-presets';
+import type { Severity } from '@/hooks/use-shift-screen';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
 
 type FlagPresetSheetProps = {
   visible: boolean;
@@ -12,7 +17,11 @@ type FlagPresetSheetProps = {
   // differ.
   preset: FlagPreset | null;
   onClose: () => void;
-  onSave: (label: string, description: string | null) => Promise<{ error: string | null }>;
+  onSave: (
+    label: string,
+    description: string | null,
+    severity: Severity
+  ) => Promise<{ error: string | null }>;
 };
 
 // Add or edit a patient-specific quick-flag preset (Part B #6), e.g. label
@@ -21,9 +30,12 @@ type FlagPresetSheetProps = {
 export function FlagPresetSheet({ visible, preset, onClose, onSave }: FlagPresetSheetProps) {
   const [label, setLabel] = useState('');
   const [description, setDescription] = useState('');
+  const [severity, setSeverity] = useState<Severity>(DEFAULT_PRESET_SEVERITY);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const scheme = useColorScheme() ?? 'light';
+  const colors = Colors[scheme];
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
@@ -31,10 +43,19 @@ export function FlagPresetSheet({ visible, preset, onClose, onSave }: FlagPreset
   const accent = useThemeColor({}, 'accent');
   const danger = useThemeColor({}, 'danger');
 
+  // Same order and colors the raised flag itself is rendered with in
+  // FlagsList, so the choice made here reads as the thing you'll see later.
+  const severityOptions = (['low', 'med', 'high'] as Severity[]).map((value) => ({
+    value,
+    label: SEVERITY_LABEL[value],
+    color: getSeverityColor(colors, value),
+  }));
+
   useEffect(() => {
     if (visible) {
       setLabel(preset?.label ?? '');
       setDescription(preset?.rawDescription ?? '');
+      setSeverity(preset?.severity ?? DEFAULT_PRESET_SEVERITY);
       setErrorMessage(null);
     }
   }, [visible, preset]);
@@ -47,7 +68,7 @@ export function FlagPresetSheet({ visible, preset, onClose, onSave }: FlagPreset
     }
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await onSave(trimmed, description.trim() || null);
+    const { error } = await onSave(trimmed, description.trim() || null, severity);
     setSubmitting(false);
     if (error) {
       setErrorMessage(error);
@@ -84,6 +105,20 @@ export function FlagPresetSheet({ visible, preset, onClose, onSave }: FlagPreset
           multiline
         />
 
+        {/* Severity is a property of the preset, not of the check-in it's
+            raised from — "Fall risk" is high whether or not the caretaker
+            also picked a status. See
+            20260810000000_flag_preset_severity.sql. */}
+        <View style={styles.section}>
+          <Text style={[styles.label, { color: muted }]}>Severity</Text>
+          <PillSelect
+            options={severityOptions}
+            value={severity}
+            onChange={(next) => setSeverity(next ?? DEFAULT_PRESET_SEVERITY)}
+            disabled={submitting}
+          />
+        </View>
+
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
 
         <Pressable
@@ -118,6 +153,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
     marginTop: -8,
+  },
+  section: {
+    gap: 8,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,

@@ -32,6 +32,7 @@ const MAPPING = {
   'rectangle.portrait.and.arrow.right': 'logout',
   'person.fill': 'person',
   'message.fill': 'chat',
+  'calendar': 'calendar-today',
   'person.crop.circle.fill': 'account-circle',
   'pencil': 'edit',
   'person.badge.plus': 'person-add',

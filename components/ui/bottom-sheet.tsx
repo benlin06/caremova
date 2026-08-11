@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { useSheetWidthStyle } from '@/lib/responsive';
 
 type BottomSheetProps = PropsWithChildren<{
   visible: boolean;
@@ -33,6 +34,8 @@ export function BottomSheet({ visible, onClose, children, showKeyboardDoneBar = 
   const background = useThemeColor({}, 'background');
   const border = useThemeColor({}, 'border');
   const accent = useThemeColor({}, 'accent');
+  // Null on phones — the sheet keeps its full-bleed edge-to-edge shape there.
+  const sheetWidthStyle = useSheetWidthStyle();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -56,6 +59,7 @@ export function BottomSheet({ visible, onClose, children, showKeyboardDoneBar = 
         <View
           style={[
             styles.sheet,
+            sheetWidthStyle,
             { backgroundColor: background, borderColor: border, paddingBottom: insets.bottom + 20 },
           ]}>
           <View style={[styles.grabber, { backgroundColor: border }]} />

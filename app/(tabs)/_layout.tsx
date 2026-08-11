@@ -40,11 +40,15 @@ export default function TabsLayout() {
             tabBarIcon: ({ color, size }) => <IconSymbol name="person.fill" size={size} color={color} />,
           }}
         />
+        {/* Replaced the Messages tab. The message table, its RLS, and
+            hooks/use-messages.ts + components/messages/messages-screen.tsx
+            are all deliberately left in place, unrouted, in case messaging
+            comes back — nothing here deletes a message. */}
         <Tabs.Screen
-          name="messages"
+          name="calendar"
           options={{
-            title: 'Messages',
-            tabBarIcon: ({ color, size }) => <IconSymbol name="message.fill" size={size} color={color} />,
+            title: 'Calendar',
+            tabBarIcon: ({ color, size }) => <IconSymbol name="calendar" size={size} color={color} />,
           }}
         />
         <Tabs.Screen

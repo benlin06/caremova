@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import type { Severity } from '@/hooks/use-shift-screen';
 import { supabase } from '@/lib/supabase';
 
 export type FlagPreset = {
@@ -12,14 +13,25 @@ export type FlagPreset = {
   // to show an empty description field rather than the label echoed back
   // into it, which would silently turn the fallback into real data.
   rawDescription: string | null;
+  // Severity the raised flag gets, set per-preset by the primary_caretaker
+  // (20260810000000_flag_preset_severity.sql). Used verbatim by the Check-In
+  // flow rather than being re-derived from the check-in status — see
+  // components/shift/shift-control.tsx.
+  severity: Severity;
 };
 
 type FlagPresetRow = {
   id: string;
   label: string;
   description: string | null;
+  severity: Severity;
   sort_order: number;
 };
+
+// The severity a new preset starts on, matching the column default. 'med'
+// rather than 'low' because that's what every preset-raised flag used to get
+// before severity was configurable.
+export const DEFAULT_PRESET_SEVERITY: Severity = 'med';
 
 // Patient-specific quick-flag presets (Part B #6). Readable by any active
 // member (they use them when raising a flag); writes are primary_caretaker
@@ -38,7 +50,7 @@ export function useFlagPresets(patientId: string | null) {
     setLoading(true);
     const { data } = await supabase
       .from('patient_flag_preset')
-      .select('id, label, description, sort_order')
+      .select('id, label, description, severity, sort_order')
       .eq('patient_id', patientId)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true });
@@ -48,6 +60,7 @@ export function useFlagPresets(patientId: string | null) {
         label: row.label,
         description: row.description?.trim() || row.label,
         rawDescription: row.description,
+        severity: row.severity ?? DEFAULT_PRESET_SEVERITY,
       }))
     );
     setLoading(false);
@@ -58,7 +71,7 @@ export function useFlagPresets(patientId: string | null) {
   }, [refetch]);
 
   const addPreset = useCallback(
-    async (label: string, description: string | null) => {
+    async (label: string, description: string | null, severity: Severity) => {
       if (!patientId) return { error: 'Not ready yet' };
       const trimmedLabel = label.trim();
       if (!trimmedLabel) return { error: 'Label is required' };
@@ -66,6 +79,7 @@ export function useFlagPresets(patientId: string | null) {
         patient_id: patientId,
         label: trimmedLabel,
         description: description?.trim() || null,
+        severity,
         sort_order: presets.length,
       });
       if (error) return { error: error.message };
@@ -75,16 +89,16 @@ export function useFlagPresets(patientId: string | null) {
     [patientId, presets.length, refetch]
   );
 
-  // Rename / retext a preset in place. Editing rather than
+  // Rename / retext / re-severity a preset in place. Editing rather than
   // delete-and-recreate keeps the row id, so the sort order it was given
   // survives and flags already raised from it stay unremarkable.
   const updatePreset = useCallback(
-    async (id: string, label: string, description: string | null) => {
+    async (id: string, label: string, description: string | null, severity: Severity) => {
       const trimmedLabel = label.trim();
       if (!trimmedLabel) return { error: 'Label is required' };
       const { error } = await supabase
         .from('patient_flag_preset')
-        .update({ label: trimmedLabel, description: description?.trim() || null })
+        .update({ label: trimmedLabel, description: description?.trim() || null, severity })
         .eq('id', id);
       if (error) return { error: error.message };
       await refetch();

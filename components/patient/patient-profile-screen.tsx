@@ -16,7 +16,9 @@ import { TransferPrimarySheet } from '@/components/patient/transfer-primary-shee
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Toast } from '@/components/ui/toast';
+import { Colors } from '@/constants/theme';
 import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useCareTeam } from '@/hooks/use-care-team';
 import { useFlagPresets, type FlagPreset } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
@@ -25,9 +27,11 @@ import { useMyRole } from '@/hooks/use-my-role';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { parseConditions } from '@/lib/conditions';
+import { useResponsiveLayout } from '@/lib/responsive';
 import { computeAge, formatDob } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
 import { assignableRoles, ROLE_LABEL } from '@/lib/roles';
+import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
 
 function initials(name: string) {
   return name
@@ -75,6 +79,9 @@ function SectionCard({
 
 export function PatientProfileScreen() {
   const insets = useSafeAreaInsets();
+  const { contentWidthStyle } = useResponsiveLayout();
+  const scheme = useColorScheme() ?? 'light';
+  const colors = Colors[scheme];
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
@@ -192,7 +199,7 @@ export function PatientProfileScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={styles.headerTop}>
@@ -312,12 +319,22 @@ export function PatientProfileScreen() {
                     pressed && styles.rowPressed,
                   ]}>
                   <View style={styles.rowLeft}>
-                    <Text style={[styles.rowTitle, { color: text }]}>{preset.label}</Text>
-                    {preset.description !== preset.label && (
-                      <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>
-                        {preset.description}
-                      </Text>
-                    )}
+                    {/* Severity dot + label mirror how the flag will actually
+                        render in FlagsList, so the preset's configured
+                        severity is legible without opening the editor. */}
+                    <View style={styles.presetTitleRow}>
+                      <View
+                        style={[
+                          styles.severityDot,
+                          { backgroundColor: getSeverityColor(colors, preset.severity) },
+                        ]}
+                      />
+                      <Text style={[styles.rowTitle, { color: text }]}>{preset.label}</Text>
+                    </View>
+                    <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>
+                      {SEVERITY_LABEL[preset.severity]}
+                      {preset.description !== preset.label ? ` · ${preset.description}` : ''}
+                    </Text>
                   </View>
                   <View style={styles.rowActions}>
                     <IconSymbol name="pencil" size={16} color={muted} />
@@ -464,13 +481,13 @@ export function PatientProfileScreen() {
         visible={presetSheetVisible}
         preset={editingPreset}
         onClose={() => setPresetSheetVisible(false)}
-        onSave={async (label, description) => {
+        onSave={async (label, description, severity) => {
           if (editingPreset) {
-            const result = await updatePreset(editingPreset.id, label, description);
+            const result = await updatePreset(editingPreset.id, label, description, severity);
             if (!result.error) showToast(`Updated “${label}”`);
             return result;
           }
-          const result = await addPreset(label, description);
+          const result = await addPreset(label, description, severity);
           if (!result.error) showToast(`Added “${label}”`);
           return result;
         }}
@@ -637,6 +654,16 @@ const styles = StyleSheet.create({
   rowLeft: {
     flexShrink: 1,
     gap: 1,
+  },
+  presetTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  severityDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   // Edit affordance + delete, spaced far enough apart to be distinct taps.
   rowActions: {
