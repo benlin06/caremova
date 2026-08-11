@@ -133,8 +133,8 @@ export function CreatePatientScreen({ onCreated, archivedPatients = [] }: Create
             <View style={styles.choiceCardText}>
               <Text style={styles.choiceCardTitle}>Create a Patient</Text>
               <Text style={styles.choiceCardSubtitle}>
-                Start a new care team — you&apos;ll pick your own role, primary caretaker by
-                default.
+                Start a new care team — you&apos;ll be its primary caretaker, and can hand that
+                over once someone else is on it.
               </Text>
             </View>
             <IconSymbol name="chevron.right" size={20} color="#fff" />
