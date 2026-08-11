@@ -41,6 +41,9 @@ const MAPPING = {
   'figure.walk': 'directions-walk',
   'eye.fill': 'visibility',
   'eye.slash.fill': 'visibility-off',
+  'doc.fill': 'description',
+  'photo.fill': 'image',
+  'arrow.down.circle': 'file-download',
 } as IconMapping;
 
 /**

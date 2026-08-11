@@ -31,6 +31,18 @@ export function formatAbsolute(iso: string): string {
   });
 }
 
+// e.g. "Aug 4, 2026" — a timestamp rendered as a plain calendar date, for
+// things that were filed rather than logged. A document's upload date is
+// answering "how current is this?", where the minute it landed is noise and
+// the year isn't (unlike formatAbsolute above, which is always about today).
+export function formatDateStamp(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
 // Live shift duration, e.g. "1h 24m" or "42m".
 export function formatDuration(startIso: string, now: Date = new Date()): string {
   const diffMin = Math.max(0, Math.floor((now.getTime() - new Date(startIso).getTime()) / 60000));

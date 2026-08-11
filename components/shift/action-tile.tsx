@@ -2,6 +2,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { useResponsiveLayout } from '@/lib/responsive';
 
 type ActionTileProps = {
   icon: IconSymbolName;
@@ -15,13 +16,20 @@ export function ActionTile({ icon, label, onPress, wide }: ActionTileProps) {
   const border = useThemeColor({}, 'border');
   const accent = useThemeColor({}, 'accent');
   const text = useThemeColor({}, 'text');
+  // The square tiles are sized by aspect ratio, which is right on a phone
+  // and wrong everywhere else: the tile is half of whatever column it's in,
+  // so a 640px reading column or a 516px split column inflates a 165x127
+  // tile to 314x241 — the same 28px icon marooned in four times the area.
+  // Above WIDE the height stops tracking the width and the tiles become
+  // proportionate bands instead of scaled-up phone squares.
+  const { isWide } = useResponsiveLayout();
 
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [
         styles.tile,
-        wide ? styles.tileWide : styles.tileSquare,
+        wide ? styles.tileWide : isWide ? styles.tileSquareWide : styles.tileSquare,
         { backgroundColor: surface, borderColor: border },
         pressed && styles.pressed,
       ]}>
@@ -58,6 +66,20 @@ const styles = StyleSheet.create({
   tileSquare: {
     flexBasis: '48%',
     aspectRatio: 1.3,
+    paddingTop: 7,
+    paddingBottom: 17,
+  },
+  // Same tile, sized for a wide viewport: still half the row, but with a
+  // fixed height instead of an aspect ratio, so the width can grow with the
+  // column while the tile keeps a phone-sized amount of breathing room
+  // around a phone-sized icon. 104 is close to the height the mobile tile
+  // actually gets (127 at 390px wide), landing the icon+label group in a
+  // band rather than adrift in a large square. The asymmetric padding is
+  // the same optical lift as above — it applies to any tile whose height is
+  // fixed rather than content-driven.
+  tileSquareWide: {
+    flexBasis: '48%',
+    height: 104,
     paddingTop: 7,
     paddingBottom: 17,
   },

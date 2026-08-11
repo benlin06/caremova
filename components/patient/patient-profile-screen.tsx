@@ -25,11 +25,14 @@ import { useFlagPresets, type FlagPreset } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
+import { usePatientDocuments, type PatientDocument } from '@/hooks/use-patient-documents';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { parseConditions } from '@/lib/conditions';
+import { formatFileSize, MAX_DOCUMENT_LABEL } from '@/lib/documents';
+import { openDocumentUrl, PREFERS_DOWNLOAD_URL } from '@/lib/open-document';
 import { useResponsiveLayout } from '@/lib/responsive';
-import { computeAge, formatDob } from '@/lib/format-time';
+import { computeAge, formatDateStamp, formatDob } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
 import { assignableRoles, canRemoveMember, ROLE_LABEL } from '@/lib/roles';
 import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
@@ -119,6 +122,20 @@ export function PatientProfileScreen() {
   } = useFlagPresets(patient.id);
   const { invites, sendInvite, cancelInvite } = useInvites(patient.id, canInvite ? user.id : null);
   const {
+    documents,
+    loading: documentsLoading,
+    uploading: documentUploading,
+    refetch: refetchDocuments,
+    uploadDocument,
+    deleteDocument,
+    getDocumentUrl,
+  } = usePatientDocuments(patient.id, user.id);
+  // Mirrors 20260811030000_patient_document.sql: the two caretaker roles put
+  // documents in, only the primary_caretaker takes them out, and everyone
+  // active — family included — can read them. RLS is what enforces that;
+  // this is only what decides which controls are worth rendering.
+  const canUploadDocuments = myRole === 'primary_caretaker' || myRole === 'caretaker';
+  const {
     entries: logEntries,
     loading: logsLoading,
     error: logsError,
@@ -135,7 +152,8 @@ export function PatientProfileScreen() {
     useCallback(() => {
       refetchLogs();
       refetchTeam();
-    }, [refetchLogs, refetchTeam])
+      refetchDocuments();
+    }, [refetchLogs, refetchTeam, refetchDocuments])
   );
   const { message, action, showToast } = useToast();
   const [addVisible, setAddVisible] = useState(false);
@@ -151,6 +169,10 @@ export function PatientProfileScreen() {
   const [deleteVisible, setDeleteVisible] = useState(false);
   const [removingMember, setRemovingMember] = useState<CareTeamMember | null>(null);
   const [presetSheetVisible, setPresetSheetVisible] = useState(false);
+  const [deletingDocument, setDeletingDocument] = useState<PatientDocument | null>(null);
+  // Which row is waiting on a signed URL. Per-row rather than a screen-wide
+  // flag so the spinner appears on the document that was actually tapped.
+  const [openingDocumentId, setOpeningDocumentId] = useState<string | null>(null);
   // Non-null when the preset sheet was opened by tapping an existing preset
   // (edit) rather than "+ Add" (create).
   const [editingPreset, setEditingPreset] = useState<FlagPreset | null>(null);
@@ -165,6 +187,32 @@ export function PatientProfileScreen() {
   };
 
   const handleLeavePress = () => setLeaveConfirmVisible(true);
+
+  const handleUploadDocument = async () => {
+    const result = await uploadDocument();
+    // Backing out of the system file picker isn't an outcome worth a toast.
+    if (result.canceled) return;
+    showToast(result.error ?? `${result.name} uploaded`);
+  };
+
+  const handleOpenDocument = async (doc: PatientDocument) => {
+    setOpeningDocumentId(doc.id);
+    const { url, error } = await getDocumentUrl(doc, { download: PREFERS_DOWNLOAD_URL });
+    setOpeningDocumentId(null);
+    if (error || !url) {
+      showToast(error ?? 'That document couldn’t be opened.');
+      return;
+    }
+    await openDocumentUrl(url, doc.name);
+  };
+
+  const handleDeleteDocumentConfirm = async () => {
+    if (!deletingDocument) return;
+    const doc = deletingDocument;
+    setDeletingDocument(null);
+    const { error } = await deleteDocument(doc);
+    showToast(error ?? `${doc.name} deleted`);
+  };
 
   const handleDeleteConfirm = async () => {
     const result = await deletePatient();
@@ -318,6 +366,86 @@ export function PatientProfileScreen() {
                 <IconSymbol name="pencil" size={16} color={muted} />
               </Pressable>
             ))
+          )}
+        </SectionCard>
+
+        {/* The paperwork that arrives with a patient — discharge summaries,
+            med lists, hospital printouts. Storage and retrieval only: nothing
+            is read out of the file, so a scan is worth exactly as much here
+            as a native PDF. Everyone active can open them; see
+            canUploadDocuments for who can add and isPrimary for who can
+            remove. */}
+        <SectionCard
+          title="Documents"
+          headerRight={
+            canUploadDocuments ? (
+              <Pressable onPress={handleUploadDocument} disabled={documentUploading} hitSlop={8}>
+                <Text
+                  style={[
+                    styles.addLink,
+                    { color: accent },
+                    documentUploading && styles.rowPressed,
+                  ]}>
+                  {documentUploading ? 'Uploading…' : '+ Upload'}
+                </Text>
+              </Pressable>
+            ) : undefined
+          }>
+          {documentsLoading ? (
+            <ActivityIndicator />
+          ) : documents.length === 0 ? (
+            <Text style={[styles.bodyText, { color: muted }]}>
+              {canUploadDocuments
+                ? `No documents yet. Attach a discharge summary, med list or hospital printout — PDF or image, up to ${MAX_DOCUMENT_LABEL}.`
+                : 'No documents yet.'}
+            </Text>
+          ) : (
+            documents.map((doc, i) => {
+              const size = formatFileSize(doc.sizeBytes);
+              return (
+                <Pressable
+                  key={doc.id}
+                  onPress={() => handleOpenDocument(doc)}
+                  accessibilityLabel={`Open ${doc.name}`}
+                  style={({ pressed }) => [
+                    styles.row,
+                    i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                    pressed && styles.rowPressed,
+                  ]}>
+                  <View style={styles.documentIdentity}>
+                    <IconSymbol
+                      name={doc.mimeType?.startsWith('image/') ? 'photo.fill' : 'doc.fill'}
+                      size={20}
+                      color={muted}
+                    />
+                    <View style={styles.rowLeft}>
+                      <Text style={[styles.rowTitle, { color: text }]} numberOfLines={1}>
+                        {doc.name}
+                      </Text>
+                      <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>
+                        {formatDateStamp(doc.uploadedAt)} · {doc.uploadedByName}
+                        {size ? ` · ${size}` : ''}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.rowActions}>
+                    {openingDocumentId === doc.id ? (
+                      <ActivityIndicator size="small" />
+                    ) : (
+                      <IconSymbol name="arrow.down.circle" size={18} color={muted} />
+                    )}
+                    {isPrimary && (
+                      <Pressable
+                        onPress={() => setDeletingDocument(doc)}
+                        hitSlop={8}
+                        accessibilityLabel={`Delete ${doc.name}`}>
+                        <IconSymbol name="xmark" size={16} color={muted} />
+                      </Pressable>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })
           )}
         </SectionCard>
 
@@ -614,6 +742,15 @@ export function PatientProfileScreen() {
         onCancel={() => setRemovingMember(null)}
         onConfirm={handleRemoveConfirm}
       />
+      <ConfirmDialog
+        visible={!!deletingDocument}
+        title={deletingDocument ? `Delete ${deletingDocument.name}?` : ''}
+        message="The file is removed for the whole care team and can't be recovered."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeletingDocument(null)}
+        onConfirm={handleDeleteDocumentConfirm}
+      />
       <TransferPrimarySheet
         visible={transferVisible}
         candidates={transferCandidates}
@@ -757,6 +894,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   memberIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 1,
+  },
+  documentIdentity: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,

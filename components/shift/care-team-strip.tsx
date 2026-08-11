@@ -2,6 +2,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCareTeam, type CareTeamMember, type MembershipRole } from '@/hooks/use-care-team';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { useResponsiveLayout } from '@/lib/responsive';
 import { ROLE_LABEL } from '@/lib/roles';
 
 function initials(name: string) {
@@ -41,18 +42,41 @@ const SHIFT_ROLES: MembershipRole[] = ['primary_caretaker', 'caretaker'];
 export function CareTeamStrip({ patientId }: { patientId: string }) {
   const { members, loading } = useCareTeam(patientId);
   const muted = useThemeColor({}, 'muted');
+  const surface = useThemeColor({}, 'surface');
+  const border = useThemeColor({}, 'border');
+  const { isWide } = useResponsiveLayout();
 
   const caretakers = members.filter((member) => SHIFT_ROLES.includes(member.role));
 
   if (!loading && caretakers.length === 0) return null;
 
+  const avatars = caretakers.map((member) => <MemberAvatar key={member.id} member={member} />);
+
+  // Wide viewports get the same roster in a card, for two reasons. A row of
+  // three 56px avatars pinned to the left of a 500px column is mostly empty
+  // space with no edge to explain it, and horizontal scrolling to reach the
+  // fourth caretaker is a phone gesture — there's room to wrap here. The
+  // card also gives this column a block at the top with the same weight as
+  // the handoff note across from it, so the two columns start together
+  // instead of one starting with a card and the other with loose avatars.
+  if (isWide) {
+    return (
+      <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+        {/* Label inside the card, in HandoffNoteCard's exact idiom, rather
+            than floating above it: it's what makes this column's first card
+            start on the same line as the left column's, instead of 28px
+            lower with a loose heading in the space between. */}
+        <Text style={[styles.cardTitle, { color: muted }]}>Care Team</Text>
+        <View style={styles.wrapRow}>{avatars}</View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, { color: muted }]}>Care Team</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
-        {caretakers.map((member) => (
-          <MemberAvatar key={member.id} member={member} />
-        ))}
+        {avatars}
       </ScrollView>
     </View>
   );
@@ -72,6 +96,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 16,
     paddingRight: 8,
+  },
+  // Deliberately HandoffNoteCard's numbers — this card sits directly across
+  // from it and any difference in radius or padding reads as a mistake.
+  card: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+  },
+  cardTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  wrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 20,
+    rowGap: 14,
   },
   member: {
     alignItems: 'center',
