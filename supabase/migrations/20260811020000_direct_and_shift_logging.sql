@@ -21,6 +21,15 @@
 -- rows as themselves (logged_by / raised_by / author_id / administered_by =
 -- me); only a primary_caretaker may record something on another member's
 -- behalf.
+--
+-- And the membership rule stays too: every policy here is guarded by
+-- is_active_member, directly or through my_role/has_claimed_slot_now. "Rows I
+-- logged myself" is never sufficient on its own — someone removed from a care
+-- team must not be able to go back and rewrite what they wrote while they
+-- were on it.
+--
+-- Safe to re-run: every create is preceded by a drop of its own name as well
+-- as of the policy it replaces.
 
 -- ---------------------------------------------------------------------------
 -- Claimed-slot bridge
@@ -69,6 +78,7 @@ grant execute on function public.has_claimed_slot_now(uuid) to authenticated;
 -- may only start their own.
 drop policy if exists "shift_insert_primary" on public.shift;
 drop policy if exists "shift_insert_caretaker_self" on public.shift;
+drop policy if exists "shift_insert_shift_workers" on public.shift;
 
 create policy "shift_insert_shift_workers" on public.shift
 for insert to authenticated
@@ -91,6 +101,7 @@ with check (
 -- has_claimed_slot_now would strand them on an open shift at exactly the
 -- moment the slot runs out — which is when people actually press End Shift.
 drop policy if exists "shift_update_caretaker_self" on public.shift;
+drop policy if exists "shift_update_own" on public.shift;
 
 create policy "shift_update_own" on public.shift
 for update to authenticated
@@ -108,6 +119,7 @@ with check (public.is_active_member(patient_id) and caretaker_id = public.curren
 -- can end a shift must be able to author its note — otherwise the first half
 -- of End Shift fails and the shift never closes.
 drop policy if exists "handoff_note_insert_carers" on public.handoff_note;
+drop policy if exists "handoff_note_insert_members" on public.handoff_note;
 
 create policy "handoff_note_insert_members" on public.handoff_note
 for insert to authenticated
@@ -123,6 +135,7 @@ with check (
 -- Insert: any active member, as themselves. This is the whole of "family can
 -- log directly" — check-ins, intake, sleep and activities all land here.
 drop policy if exists "intake_log_insert_carers" on public.intake_log;
+drop policy if exists "intake_log_insert_members" on public.intake_log;
 
 create policy "intake_log_insert_members" on public.intake_log
 for insert to authenticated
@@ -141,26 +154,37 @@ with check (
 -- working the shift.
 drop policy if exists "intake_log_update_carers" on public.intake_log;
 drop policy if exists "intake_log_delete_carers" on public.intake_log;
+drop policy if exists "intake_log_update_members" on public.intake_log;
+drop policy if exists "intake_log_delete_members" on public.intake_log;
 
 create policy "intake_log_update_members" on public.intake_log
 for update to authenticated
 using (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or logged_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or logged_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 )
 with check (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or logged_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or logged_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 );
 
 create policy "intake_log_delete_members" on public.intake_log
 for delete to authenticated
 using (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or logged_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or logged_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 );
 
 -- ---------------------------------------------------------------------------
@@ -173,6 +197,9 @@ using (
 drop policy if exists "medication_log_insert_carers" on public.medication_log;
 drop policy if exists "medication_log_update_carers" on public.medication_log;
 drop policy if exists "medication_log_delete_carers" on public.medication_log;
+drop policy if exists "medication_log_insert_members" on public.medication_log;
+drop policy if exists "medication_log_update_members" on public.medication_log;
+drop policy if exists "medication_log_delete_members" on public.medication_log;
 
 create policy "medication_log_insert_members" on public.medication_log
 for insert to authenticated
@@ -187,22 +214,31 @@ with check (
 create policy "medication_log_update_members" on public.medication_log
 for update to authenticated
 using (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or administered_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or administered_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 )
 with check (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or administered_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or administered_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 );
 
 create policy "medication_log_delete_members" on public.medication_log
 for delete to authenticated
 using (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or administered_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or administered_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 );
 
 -- ---------------------------------------------------------------------------
@@ -215,6 +251,9 @@ using (
 drop policy if exists "issue_flag_insert_carers" on public.issue_flag;
 drop policy if exists "issue_flag_update_carers" on public.issue_flag;
 drop policy if exists "issue_flag_delete_carers" on public.issue_flag;
+drop policy if exists "issue_flag_insert_members" on public.issue_flag;
+drop policy if exists "issue_flag_update_members" on public.issue_flag;
+drop policy if exists "issue_flag_delete_members" on public.issue_flag;
 
 create policy "issue_flag_insert_members" on public.issue_flag
 for insert to authenticated
@@ -226,22 +265,31 @@ with check (
 create policy "issue_flag_update_members" on public.issue_flag
 for update to authenticated
 using (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or raised_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or raised_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 )
 with check (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or raised_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or raised_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 );
 
 create policy "issue_flag_delete_members" on public.issue_flag
 for delete to authenticated
 using (
-  public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
-  or raised_by = public.current_user_id()
-  or public.has_claimed_slot_now(patient_id)
+  public.is_active_member(patient_id)
+  and (
+    public.my_role(patient_id) in ('primary_caretaker', 'caretaker')
+    or raised_by = public.current_user_id()
+    or public.has_claimed_slot_now(patient_id)
+  )
 );
 
 -- ---------------------------------------------------------------------------
@@ -256,6 +304,7 @@ using (
 -- *Posting* slots (insert) is untouched: deciding what the rota looks like is
 -- still the caretakers' job.
 drop policy if exists "scheduled_shift_update_carers" on public.scheduled_shift;
+drop policy if exists "scheduled_shift_update_members" on public.scheduled_shift;
 
 create policy "scheduled_shift_update_members" on public.scheduled_shift
 for update to authenticated
