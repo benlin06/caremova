@@ -68,14 +68,21 @@ export function useCareTeam(patientId: string | null) {
   }, []);
 
   // See transfer_primary_caretaker() in
-  // supabase/migrations/20260721010000_transfer_primary_caretaker.sql — the
-  // role swap (both the caller's downgrade and the target's promotion) is
+  // supabase/migrations/20260811020000_direct_and_shift_logging.sql — the
+  // role swap (both the caller's own new role and the target's promotion) is
   // atomic server-side, same reasoning as leaveCareTeam above.
+  //
+  // outgoingRole is where the caller lands. It used to be hardcoded to
+  // 'caretaker' server-side, which quietly signed the outgoing primary up for
+  // shift work at the exact moment they were stepping back — and left them
+  // unable to correct it, having just given away the only role that can
+  // change roles.
   const transferPrimaryCaretaker = useCallback(
-    async (patientId: string, newMembershipId: string) => {
+    async (patientId: string, newMembershipId: string, outgoingRole: MembershipRole) => {
       const { error } = await supabase.rpc('transfer_primary_caretaker', {
         p_patient_id: patientId,
         p_new_membership_id: newMembershipId,
+        p_outgoing_role: outgoingRole,
       });
       return { error: error?.message ?? null };
     },

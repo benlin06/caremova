@@ -10,9 +10,9 @@ import { findClaimConflicts, type ConflictSlot } from '@/lib/scheduled-shift-con
 type CoverageCardProps = {
   slots: CoverageSlot[];
   userId: string;
-  // Only the roles that work shifts can claim; family roles see the notice
-  // without a Claim button, which is still worth showing — they're often the
-  // ones who chase cover.
+  // Any active member can claim (scheduled_shift_update_members). False only
+  // while my_role() is still resolving, so the button doesn't flash up before
+  // there's a membership behind it.
   canClaim: boolean;
   onClaim: (slotId: string) => Promise<{ error: string | null }>;
   onToast: (message: string) => void;

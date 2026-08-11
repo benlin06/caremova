@@ -27,10 +27,17 @@ import { usePatientContext } from '@/lib/patient-context';
 import { findClaimConflicts, type ConflictSlot } from '@/lib/scheduled-shift-conflicts';
 import { useResponsiveLayout } from '@/lib/responsive';
 
-// Only these two roles work shifts, so only they can post or claim slots —
-// the same split CareTeamStrip draws on the Shift tab, and the same one RLS
-// enforces in 20260810020000_scheduled_shift.sql. Family roles get the
-// read-only calendar, which is the point: they can see who's covering when.
+// Posting a slot is deciding what the rota looks like, which stays with the
+// two roles that run it (scheduled_shift_insert_carers, unchanged in
+// 20260810020000_scheduled_shift.sql).
+//
+// Claiming is a separate question and no longer shares this gate: taking an
+// open slot is how a family member gets the shift flow for those hours
+// (has_claimed_slot_now — see 20260811020000_direct_and_shift_logging.sql),
+// so gating the Claim button on role would lock the door this feature exists
+// to open. Any active member may take an open slot or drop their own; nobody
+// but the primary_caretaker may take one off somebody else, which is the rule
+// that was ever doing real work here.
 function canSchedule(role: string | null) {
   return role === 'primary_caretaker' || role === 'caretaker';
 }
@@ -160,6 +167,8 @@ export function ShiftCalendarScreen() {
   );
 
   const schedulable = canSchedule(myRole);
+  // See canSchedule's note: claiming is open to the whole team, posting isn't.
+  const claimable = myRole !== null;
   const isPrimary = myRole === 'primary_caretaker';
   const today = startOfDay(new Date());
 
@@ -301,7 +310,7 @@ export function ShiftCalendarScreen() {
                         key={slot.id}
                         slot={slot}
                         isMine={slot.caretakerId === user.id}
-                        canAct={schedulable}
+                        canAct={claimable}
                         canDelete={isPrimary || slot.createdBy === user.id}
                         onToggleClaim={() => handleToggleClaim(slot)}
                         onDelete={() => setDeleting(slot)}
@@ -316,7 +325,8 @@ export function ShiftCalendarScreen() {
 
         {!schedulable && (
           <Text style={[styles.readOnlyNote, { color: muted }]}>
-            Caretakers sign up for shifts here. You can see who&apos;s covering when.
+            Caretakers post the shifts here. Claim one and you can run it like a shift — start it,
+            log against it, and hand off at the end.
           </Text>
         )}
       </ScrollView>

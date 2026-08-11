@@ -20,7 +20,7 @@ import { Toast } from '@/components/ui/toast';
 import { Colors } from '@/constants/theme';
 import { useActivityLog, type ActivityLogEntry } from '@/hooks/use-activity-log';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useCareTeam, type CareTeamMember } from '@/hooks/use-care-team';
+import { useCareTeam, type CareTeamMember, type MembershipRole } from '@/hooks/use-care-team';
 import { useFlagPresets, type FlagPreset } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
@@ -190,11 +190,14 @@ export function PatientProfileScreen() {
 
   const transferCandidates = members.filter((m) => m.userId !== user.id);
 
-  const handleTransferConfirm = async (membershipId: string) => {
-    const result = await transferPrimaryCaretaker(patient.id, membershipId);
+  const handleTransferConfirm = async (membershipId: string, outgoingRole: MembershipRole) => {
+    const result = await transferPrimaryCaretaker(patient.id, membershipId, outgoingRole);
     if (!result.error) {
       await Promise.all([refetchTeam(), refetchMyRole()]);
-      showToast('Primary caretaker transferred');
+      // Names the caller's new role back to them: the screen they're looking
+      // at is about to lose controls, and this is the sentence that explains
+      // why.
+      showToast(`Primary caretaker transferred — you're now ${ROLE_LABEL[outgoingRole]}`);
     }
     return result;
   };

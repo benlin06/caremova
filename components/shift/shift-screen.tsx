@@ -27,6 +27,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useTodaysMedications } from '@/hooks/use-todays-medications';
 import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 import { usePatientContext } from '@/lib/patient-context';
+import { roleLogsDirectly, roleWorksShifts } from '@/lib/roles';
 import { useResponsiveLayout } from '@/lib/responsive';
 
 export function ShiftScreen() {
@@ -36,7 +37,7 @@ export function ShiftScreen() {
   const muted = useThemeColor({}, 'muted');
   const accent = useThemeColor({}, 'accent');
   const { user, patient } = usePatientContext();
-  const { role: myRole } = useMyRole(patient.id);
+  const { role: myRole, loading: myRoleLoading } = useMyRole(patient.id);
   const { isTwoColumn, splitContentWidthStyle } = useResponsiveLayout();
   const [shiftCorrectionVisible, setShiftCorrectionVisible] = useState(false);
   const [activitySheetVisible, setActivitySheetVisible] = useState(false);
@@ -93,9 +94,20 @@ export function ShiftScreen() {
     claimSlot,
   } = useShiftCoverage(patient.id, user.id);
   const { message, action, showToast } = useToast();
-  // Only the roles that work shifts can claim one — same split RLS enforces
-  // in scheduled_shift_update_carers.
-  const canClaimShifts = myRole === 'primary_caretaker' || myRole === 'caretaker';
+  // Anyone on the care team can pick up an open slot — matching
+  // scheduled_shift_update_members. For a family member that claim is more
+  // than a rota entry: it's the one thing that turns the shift flow on for
+  // them, for those hours (has_claimed_slot_now, mirrored by myCurrentSlot
+  // below). myRole is null only while my_role() is in flight.
+  const canClaimShifts = myRole !== null;
+  // Start Shift is offered to the rota roles, and to anyone holding a claimed
+  // slot that covers right now — the client half of
+  // shift_insert_shift_workers. myCurrentSlot uses the same 60-minute lead as
+  // has_claimed_slot_now, so the button and the policy agree on when a slot
+  // counts as current.
+  const canStartShift = roleWorksShifts(myRole) || !!myCurrentSlot;
+  // Family logs without any shift around it — the tiles are always there.
+  const canLogWithoutShift = roleLogsDirectly(myRole);
 
   // The Shift tab stays mounted when navigating away (same as
   // todays-medications-card.tsx / patient-profile-screen.tsx), so without
@@ -121,7 +133,11 @@ export function ShiftScreen() {
     return result;
   };
 
-  if (dataLoading) {
+  // Waits on the role too, not just the data. Which controls belong on this
+  // screen is now a function of the role — Start Shift for the rota, the
+  // action tiles for family — so rendering before my_role() lands would show
+  // one shape and then swap it a moment later.
+  if (dataLoading || myRoleLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: background }]}>
         <ActivityIndicator />
@@ -151,7 +167,7 @@ export function ShiftScreen() {
               <FlagsList flags={openFlags} />
               <ActiveActivitiesCard
                 activities={activeActivities}
-                canEnd={isMyShift}
+                canEnd={isMyShift || canLogWithoutShift}
                 onEnd={(activity) => {
                   setEndingActivity(activity);
                   setActivitySheetVisible(true);
@@ -185,6 +201,8 @@ export function ShiftScreen() {
               userId={user.id}
               myShift={myShift}
               otherActiveShifts={otherActiveShifts}
+              canStartShift={canStartShift}
+              canLogWithoutShift={canLogWithoutShift}
               scheduledSlot={myCurrentSlot}
               medications={medications.items}
               medicationsLoading={medications.loading}

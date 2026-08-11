@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
-import type { CareTeamMember } from '@/hooks/use-care-team';
+import { PillSelect } from '@/components/ui/pill-select';
+import type { CareTeamMember, MembershipRole } from '@/hooks/use-care-team';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { ROLE_LABEL } from '@/lib/roles';
 
@@ -10,7 +11,23 @@ type TransferPrimarySheetProps = {
   visible: boolean;
   candidates: CareTeamMember[];
   onClose: () => void;
-  onTransfer: (membershipId: string) => Promise<{ error: string | null }>;
+  onTransfer: (
+    membershipId: string,
+    outgoingRole: MembershipRole
+  ) => Promise<{ error: string | null }>;
+};
+
+// Where the outgoing primary caretaker lands. Not 'primary_caretaker' —
+// there's exactly one per patient and the person being promoted is about to
+// be it. Ordered least to most surprising: staying on as a working caretaker
+// is what used to happen automatically, so it stays the default, but the
+// other two are the reason this picker exists.
+const OUTGOING_ROLES: MembershipRole[] = ['caretaker', 'family', 'family_admin'];
+
+const OUTGOING_ROLE_NOTE: Record<string, string> = {
+  caretaker: 'You keep working shifts and logging care.',
+  family: 'You can follow along and log care directly, without working shifts.',
+  family_admin: 'You keep inviting family members, without working shifts.',
 };
 
 // A significant, hard-to-reverse action, so this always goes through a
@@ -27,6 +44,7 @@ export function TransferPrimarySheet({
   onTransfer,
 }: TransferPrimarySheetProps) {
   const [selected, setSelected] = useState<CareTeamMember | null>(null);
+  const [outgoingRole, setOutgoingRole] = useState<MembershipRole>('caretaker');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -39,6 +57,7 @@ export function TransferPrimarySheet({
   useEffect(() => {
     if (visible) {
       setSelected(null);
+      setOutgoingRole('caretaker');
       setSubmitting(false);
       setErrorMessage(null);
     }
@@ -48,7 +67,7 @@ export function TransferPrimarySheet({
     if (!selected) return;
     setSubmitting(true);
     setErrorMessage(null);
-    const result = await onTransfer(selected.id);
+    const result = await onTransfer(selected.id, outgoingRole);
     setSubmitting(false);
     if (result.error) {
       setErrorMessage(result.error);
@@ -63,9 +82,29 @@ export function TransferPrimarySheet({
         <View style={styles.content}>
           <Text style={[styles.title, { color: text }]}>Make {selected.name} primary caretaker?</Text>
           <Text style={[styles.subtitle, { color: muted }]}>
-            {selected.name} will become the primary caretaker for this patient. You&apos;ll be
-            downgraded to Caretaker. The new primary caretaker can transfer the role again later.
+            {selected.name} will become the primary caretaker for this patient. The new primary
+            caretaker can transfer the role again later.
           </Text>
+
+          {/* Asked here rather than assumed, because the answer isn't
+              guessable from the transfer itself: handing the role over
+              because you're stepping back and handing it over because someone
+              else should run the rota land in different places. This is the
+              last moment you can set it — afterwards you no longer hold the
+              role that can change roles. */}
+          <View style={[styles.section, { borderTopColor: border }]}>
+            <Text style={[styles.fieldLabel, { color: text }]}>Your role afterwards</Text>
+            <PillSelect
+              options={OUTGOING_ROLES.map((role) => ({ value: role, label: ROLE_LABEL[role] }))}
+              value={outgoingRole}
+              onChange={(role) => role && setOutgoingRole(role)}
+              disabled={submitting}
+            />
+            <Text style={[styles.fieldNote, { color: muted }]}>
+              {OUTGOING_ROLE_NOTE[outgoingRole]}
+            </Text>
+          </View>
+
           {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
           <View style={[styles.section, { borderTopColor: border }]}>
             <Pressable
@@ -155,6 +194,14 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingTop: 16,
     gap: 10,
+  },
+  fieldLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  fieldNote: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   error: {
     fontSize: 14,

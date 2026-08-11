@@ -16,12 +16,29 @@ import type { MedicationToday } from '@/hooks/use-todays-medications';
 import { formatSlotTimeRange } from '@/lib/calendar';
 import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 
+// When a shift has run long enough that "did you forget to end this?" is a
+// more likely explanation than "they're still working". Twelve hours is past
+// any ordinary rostered block, including the long overnight ones, so it
+// doesn't fire on a normal day — the aim is a nudge people take seriously
+// when it does appear, not one they learn to swipe past.
+const LONG_SHIFT_HOURS = 12;
+
 type ShiftControlProps = {
   userId: string;
   // My own open shift, if I have one. Someone else being on shift no longer
   // stands in the way of starting mine — see otherActiveShifts.
   myShift: ActiveShift | null;
   otherActiveShifts: ActiveShift[];
+  // Whether Start Shift is offered at all: true for the roles that work the
+  // rota, and for anyone currently holding a claimed calendar slot. Both are
+  // resolved by the caller (shift-screen.tsx) — this component only renders
+  // the answer.
+  canStartShift: boolean;
+  // 'family': logs anything at any moment with no shift around it. The action
+  // tiles show whether or not a shift is running, and no Start/End Shift
+  // control appears unless canStartShift also happens to be true (a claimed
+  // slot).
+  canLogWithoutShift: boolean;
   // The calendar slot I claimed that covers right now (or starts within the
   // hour), if any. See useShiftCoverage — a claimed slot and the shift it
   // stands for used to be two unconnected screens.
@@ -68,6 +85,8 @@ export function ShiftControl({
   userId,
   myShift,
   otherActiveShifts,
+  canStartShift,
+  canLogWithoutShift,
   scheduledSlot,
   medications,
   medicationsLoading,
@@ -99,9 +118,13 @@ export function ShiftControl({
   const accent = useThemeColor({}, 'accent');
   const muted = useThemeColor({}, 'muted');
   const danger = useThemeColor({}, 'danger');
+  const warning = useThemeColor({}, 'warning');
+  const surface = useThemeColor({}, 'surface');
 
   // Only my own shift has a live timer to tick; someone else's start time is
-  // rendered coarsely ("2h ago"), which doesn't need a 30s repaint.
+  // rendered coarsely ("2h ago"), which doesn't need a 30s repaint. The same
+  // tick is what brings the long-shift nudge below on screen without a
+  // reload — the shift crosses 12h while the app is just sitting there.
   useEffect(() => {
     if (!myShift) return;
     const id = setInterval(() => forceTick((n) => n + 1), 30000);
@@ -138,84 +161,56 @@ export function ShiftControl({
     </Text>
   ) : null;
 
-  if (!myShift) {
-    return (
-      <View style={styles.startWrap}>
-        {scheduledNote}
-        <Pressable
-          onPress={async () => {
-            setStarting(true);
-            setStartError(null);
-            const { error } = await onStartShift();
-            setStarting(false);
-            if (error) setStartError(error);
-          }}
-          disabled={starting}
-          style={({ pressed }) => [
-            styles.startButton,
-            { backgroundColor: accent },
-            (pressed || starting) && styles.dim,
-          ]}>
-          {starting ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.startButtonText}>Start Shift</Text>
-          )}
-        </Pressable>
-        {othersNote}
-        {startError && <Text style={[styles.error, { color: danger }]}>{startError}</Text>}
+  // About my own shift only, and never about anyone else's — the team-wide
+  // view stays othersNote's job, which is deliberately neutral about how long
+  // someone has been on. This one is self-directed, so it can afford to
+  // suggest something.
+  const onShiftMs = myShift ? Date.now() - new Date(myShift.started_at).getTime() : 0;
+  const longShiftNudge =
+    myShift && onShiftMs >= LONG_SHIFT_HOURS * 3600_000 ? (
+      <View style={[styles.nudge, { backgroundColor: surface, borderColor: warning }]}>
+        <Text style={[styles.nudgeTitle, { color: warning }]}>Still on shift?</Text>
+        <Text style={[styles.nudgeText, { color: muted }]}>
+          This one has been running {formatDuration(myShift.started_at)}. If you&apos;ve already
+          finished, ending it writes the handoff note while you still remember the day.
+        </Text>
       </View>
-    );
-  }
+    ) : null;
 
-  return (
-    <View style={styles.active}>
-      <Text style={[styles.timer, { color: muted }]}>
-        On shift · {formatDuration(myShift.started_at)}
-      </Text>
-      {scheduledNote}
-      {othersNote}
+  // Shown while a shift is running, and — for family — all the time. The two
+  // cases write identical rows; the only difference is whether a shift is
+  // wrapped around them.
+  const showActions = !!myShift || canLogWithoutShift;
 
-      {/* Five actions, but they aren't five of a kind: four are "record
-          that this happened" logs, while Check In records an assessment of
-          how the patient is right now. So the four logs keep the tidy 2x2
-          of squares and Check In takes the full-width row underneath
-          (the `wide` treatment it had before Log Sleep was added). That
-          keeps every action visible at a glance — a horizontally scrolling
-          strip would hide some of them, and folding activities into the
-          Log Intake sheet would bury a distinct kind of event under a
-          food/fluid flow. */}
-      <View style={styles.grid}>
-        <ActionTile icon="pills.fill" label="Log Medication" onPress={() => setMedicationVisible(true)} />
-        <ActionTile icon="drop.fill" label="Log Intake" onPress={() => setIntakeVisible(true)} />
-        <ActionTile
-          icon="moon.fill"
-          label={activeSleep ? 'End Sleep' : 'Log Sleep'}
-          onPress={() => setSleepVisible(true)}
-        />
-        <ActionTile icon="figure.walk" label="Log Activity" onPress={onLogActivity} />
-        <ActionTile icon="checkmark.circle.fill" label="Check In" wide onPress={() => setCheckInVisible(true)} />
-      </View>
-
-      <Pressable
-        onPress={() => setEndShiftVisible(true)}
-        style={({ pressed }) => [styles.endButton, { borderColor: accent }, pressed && styles.dim]}>
-        <Text style={[styles.endButtonText, { color: accent }]}>End Shift</Text>
-      </Pressable>
-
-      <EndShiftSheet
-        visible={endShiftVisible}
-        draft={draftHandoffSummary()}
-        onClose={() => setEndShiftVisible(false)}
-        onConfirm={async (summary) => {
-          const result = await onEndShift(summary);
-          if (!result.error) {
-            setEndShiftVisible(false);
-            onToast('Shift ended');
-          }
-          return result;
-        }}
+  const actionGrid = (
+    /* Five actions, but they aren't five of a kind: four are "record
+       that this happened" logs, while Check In records an assessment of
+       how the patient is right now. So the four logs keep the tidy 2x2
+       of squares and Check In takes the full-width row underneath
+       (the `wide` treatment it had before Log Sleep was added). That
+       keeps every action visible at a glance — a horizontally scrolling
+       strip would hide some of them, and folding activities into the
+       Log Intake sheet would bury a distinct kind of event under a
+       food/fluid flow. */
+    <View style={styles.grid}>
+      <ActionTile icon="pills.fill" label="Log Medication" onPress={() => setMedicationVisible(true)} />
+      <ActionTile icon="drop.fill" label="Log Intake" onPress={() => setIntakeVisible(true)} />
+      <ActionTile
+        icon="moon.fill"
+        label={activeSleep ? 'End Sleep' : 'Log Sleep'}
+        onPress={() => setSleepVisible(true)}
       />
+      <ActionTile icon="figure.walk" label="Log Activity" onPress={onLogActivity} />
+      <ActionTile icon="checkmark.circle.fill" label="Check In" wide onPress={() => setCheckInVisible(true)} />
+    </View>
+  );
+
+  // Every sheet the tiles open, mounted whenever the tiles are. Kept in one
+  // place rather than duplicated across the shift/no-shift branches: the
+  // logging behaviour is the same in both, and forking it here is how the
+  // two paths would quietly drift apart.
+  const actionSheets = showActions ? (
+    <>
       <LogMedicationSheet
         visible={medicationVisible}
         userId={userId}
@@ -299,13 +294,95 @@ export function ShiftControl({
           return result;
         }}
       />
+    </>
+  ) : null;
+
+  if (!myShift) {
+    return (
+      <View style={styles.startWrap}>
+        {canStartShift && (
+          <>
+            {scheduledNote}
+            <Pressable
+              onPress={async () => {
+                setStarting(true);
+                setStartError(null);
+                const { error } = await onStartShift();
+                setStarting(false);
+                if (error) setStartError(error);
+              }}
+              disabled={starting}
+              style={({ pressed }) => [
+                styles.startButton,
+                { backgroundColor: accent },
+                (pressed || starting) && styles.dim,
+              ]}>
+              {starting ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.startButtonText}>Start Shift</Text>
+              )}
+            </Pressable>
+          </>
+        )}
+        {othersNote}
+        {startError && <Text style={[styles.error, { color: danger }]}>{startError}</Text>}
+        {canLogWithoutShift && (
+          <>
+            {/* Says out loud that nothing is gated behind a shift here, so
+                the absence of a Start Shift button reads as the design
+                rather than as something missing. */}
+            <Text style={[styles.directNote, { color: muted }]}>
+              {canStartShift
+                ? 'Log anything as it happens — or start the shift above to hand off at the end.'
+                : 'Log anything as it happens. No shift needed.'}
+            </Text>
+            {actionGrid}
+          </>
+        )}
+        {actionSheets}
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.active}>
+      <Text style={[styles.timer, { color: muted }]}>
+        On shift · {formatDuration(myShift.started_at)}
+      </Text>
+      {scheduledNote}
+      {othersNote}
+      {longShiftNudge}
+
+      {actionGrid}
+
+      <Pressable
+        onPress={() => setEndShiftVisible(true)}
+        style={({ pressed }) => [styles.endButton, { borderColor: accent }, pressed && styles.dim]}>
+        <Text style={[styles.endButtonText, { color: accent }]}>End Shift</Text>
+      </Pressable>
+
+      <EndShiftSheet
+        visible={endShiftVisible}
+        draft={draftHandoffSummary()}
+        onClose={() => setEndShiftVisible(false)}
+        onConfirm={async (summary) => {
+          const result = await onEndShift(summary);
+          if (!result.error) {
+            setEndShiftVisible(false);
+            onToast('Shift ended');
+          }
+          return result;
+        }}
+      />
+      {actionSheets}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   startWrap: {
-    gap: 8,
+    gap: 12,
   },
   startButton: {
     borderRadius: 18,
@@ -340,6 +417,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  directNote: {
+    fontSize: 13,
+    textAlign: 'center',
+  },
   active: {
     gap: 14,
   },
@@ -347,6 +428,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  // A soft card, not a banner across the top: it's a suggestion about the
+  // shift, so it lives with the shift controls and can be read past.
+  nudge: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+    marginTop: -4,
+  },
+  nudgeTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  nudgeText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   grid: {
     flexDirection: 'row',
