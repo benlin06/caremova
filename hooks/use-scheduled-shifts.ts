@@ -119,11 +119,19 @@ export function useScheduledShifts(
   const setClaim = useCallback(
     async (id: string, claimed: boolean) => {
       if (!userId) return { error: 'Not ready yet' };
-      const { error: updateError } = await supabase
+      const { error: updateError, count } = await supabase
         .from('scheduled_shift')
-        .update({ caretaker_id: claimed ? userId : null })
+        .update({ caretaker_id: claimed ? userId : null }, { count: 'exact' })
         .eq('id', id);
       if (updateError) return { error: updateError.message };
+      // An update RLS refuses is a successful no-op, not an error, so the
+      // row count is the only way to tell "claimed" from "someone beat me to
+      // it" — two caretakers tapping Claim on the same open slot is exactly
+      // the case this calendar invites.
+      if (count === 0) {
+        await refetch();
+        return { error: claimed ? 'Someone else just claimed that shift.' : "That shift isn't yours to release." };
+      }
       await refetch();
       return { error: null };
     },
