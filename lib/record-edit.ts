@@ -157,6 +157,17 @@ const ROLE_VALUE_LABEL: Record<string, string> = {
   family_admin: 'Family admin',
 };
 
+// intake_log's label comes out of the trigger as the row's raw `type` (or the
+// activity's name), because that is all the database can say about it without
+// knowing the app's vocabulary. This is that vocabulary.
+const INTAKE_TYPE_LABEL: Record<string, string> = {
+  food: 'Food',
+  fluid: 'Fluid',
+  sleep: 'Sleep',
+  status_check: 'Check-in',
+  last_known_well: 'Last seen well',
+};
+
 export function entityLabel(entity: string): string {
   return ENTITY_LABEL[entity] ?? humanize(entity);
 }
@@ -222,7 +233,8 @@ export function formatValue(
     if (TIMESTAMP_FIELDS.has(field) && isIsoTimestamp(value)) return formatAbsolute(value);
     if (field === 'severity') return SEVERITY_LABEL[value as Severity] ?? value;
     if (field === 'role') return ROLE_VALUE_LABEL[value] ?? humanize(value);
-    if (field === 'status' || field === 'type') return humanize(value);
+    if (field === 'type') return INTAKE_TYPE_LABEL[value] ?? humanize(value);
+    if (field === 'status') return humanize(value);
     return value;
   }
 
@@ -242,7 +254,10 @@ export function formatValue(
 // when the trigger had nothing recognisable to name it by.
 export function editTitle(edit: RecordEdit): string {
   const base = entityLabel(edit.entity);
-  return edit.label ? `${base} · ${edit.label}` : base;
+  if (!edit.label) return base;
+  const label =
+    edit.entity === 'intake_log' ? (INTAKE_TYPE_LABEL[edit.label] ?? edit.label) : edit.label;
+  return `${base} · ${label}`;
 }
 
 // One line per changed column. A delete has no "after" — it reads as what the

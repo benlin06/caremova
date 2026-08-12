@@ -52,7 +52,16 @@ function patientMeta(report: CareReport): string {
 }
 
 function fileNameStem(report: CareReport): string {
-  const date = new Date(report.startIso).toISOString().slice(0, 10);
+  // Local date parts, not toISOString(): an 11:59 PM shift is already
+  // tomorrow in UTC, and a file dated a day after the report it contains is
+  // exactly the kind of thing that gets the wrong PDF taken to an
+  // appointment.
+  const start = new Date(report.startIso);
+  const date = [
+    start.getFullYear(),
+    String(start.getMonth() + 1).padStart(2, '0'),
+    String(start.getDate()).padStart(2, '0'),
+  ].join('-');
   const who = report.patient.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
   return `${who || 'patient'}-${report.kind}-report-${date}`;
 }

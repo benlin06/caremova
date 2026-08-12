@@ -45,6 +45,11 @@ import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
 
 const PREVIEW_FLAGS = 3;
 
+// Shifts offered without scrolling. A care team a few months old has dozens,
+// and an un-capped list pushes the preview — and the export buttons the
+// screen exists for — off the bottom of the page.
+const SHIFT_PAGE_SIZE = 6;
+
 export function ReportScreen() {
   const insets = useSafeAreaInsets();
   const scheme = useColorScheme() ?? 'light';
@@ -67,6 +72,7 @@ export function ReportScreen() {
   const [shifts, setShifts] = useState<ReportableShift[]>([]);
   const [shiftsLoading, setShiftsLoading] = useState(true);
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
+  const [shiftsExpanded, setShiftsExpanded] = useState(false);
   const [report, setReport] = useState<CareReport | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +184,7 @@ export function ReportScreen() {
             </Text>
           ) : (
             <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
-              {shifts.map((shift, i) => {
+              {(shiftsExpanded ? shifts : shifts.slice(0, SHIFT_PAGE_SIZE)).map((shift, i) => {
                 const selected = shift.id === selectedShiftId;
                 return (
                   <Pressable
@@ -212,6 +218,20 @@ export function ReportScreen() {
                   </Pressable>
                 );
               })}
+              {!shiftsExpanded && shifts.length > SHIFT_PAGE_SIZE && (
+                <Pressable
+                  onPress={() => setShiftsExpanded(true)}
+                  style={({ pressed }) => [
+                    styles.shiftRow,
+                    styles.moreRow,
+                    { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                    pressed && styles.dim,
+                  ]}>
+                  <Text style={[styles.rowTitle, { color: accent }]}>
+                    Earlier shifts ({shifts.length - SHIFT_PAGE_SIZE} more)
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )
         ) : (
@@ -384,6 +404,9 @@ const styles = StyleSheet.create({
   shiftRowLeft: {
     flexShrink: 1,
     gap: 1,
+  },
+  moreRow: {
+    justifyContent: 'center',
   },
   rowTitle: {
     fontSize: 15,
