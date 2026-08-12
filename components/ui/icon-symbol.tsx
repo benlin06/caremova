@@ -44,6 +44,10 @@ const MAPPING = {
   'doc.fill': 'description',
   'photo.fill': 'image',
   'arrow.down.circle': 'file-download',
+  'checkmark': 'check',
+  'doc.text': 'article',
+  'square.and.arrow.up': 'ios-share',
+  'clock.arrow.circlepath': 'history',
 } as IconMapping;
 
 /**

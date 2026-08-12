@@ -6,22 +6,31 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScheduleShiftSheet } from '@/components/calendar/schedule-shift-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { PillSelect } from '@/components/ui/pill-select';
 import { Toast } from '@/components/ui/toast';
 import { useMyRole } from '@/hooks/use-my-role';
 import { useScheduledShifts, type ScheduledShift } from '@/hooks/use-scheduled-shifts';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import {
-  addDays,
+  CALENDAR_VIEW_LABEL,
+  CALENDAR_VIEW_MODES,
+  DAYS_IN_WEEK,
   formatDayHeading,
+  formatDayLabel,
+  formatRangeLabel,
   formatSlotDayTime,
   formatSlotLength,
   formatSlotTimeRange,
-  formatWeekRange,
   isSameDay,
+  isSameMonth,
+  monthGridDays,
   startOfDay,
-  startOfWeek,
+  stepAnchor,
+  visibleRange,
   weekDays,
+  weekdayInitials,
+  type CalendarViewMode,
 } from '@/lib/calendar';
 import { usePatientContext } from '@/lib/patient-context';
 import { findClaimConflicts, type ConflictSlot } from '@/lib/scheduled-shift-conflicts';
@@ -41,6 +50,18 @@ import { useResponsiveLayout } from '@/lib/responsive';
 function canSchedule(role: string | null) {
   return role === 'primary_caretaker' || role === 'caretaker';
 }
+
+// What tapping the date label in the middle of the navigation bar does, said
+// in the units of the view that's showing.
+const JUMP_HINT: Record<CalendarViewMode, string> = {
+  day: 'Tap for today',
+  week: 'Tap for this week',
+  month: 'Tap for this month',
+};
+
+// Slots drawn as dots in a month cell before the rest become "+N". Three is
+// what fits beside a date in a cell this size without the dots wrapping.
+const MONTH_CELL_DOTS = 3;
 
 function SlotRow({
   slot,
@@ -127,6 +148,8 @@ export function ShiftCalendarScreen() {
   const border = useThemeColor({}, 'border');
   const surface = useThemeColor({}, 'surface');
   const accent = useThemeColor({}, 'accent');
+  const accentSoft = useThemeColor({}, 'accentSoft');
+  const warning = useThemeColor({}, 'warning');
   const danger = useThemeColor({}, 'danger');
 
   const { user, patient } = usePatientContext();
@@ -134,8 +157,12 @@ export function ShiftCalendarScreen() {
   const { isTwoColumn, splitContentWidthStyle } = useResponsiveLayout();
   const { message, action, showToast } = useToast();
 
-  // Which week is on screen. Anchored to a day rather than an index so
-  // "today" is a single assignment.
+  // Which day is on screen, and in what shape. The anchor is a day rather
+  // than an index so "today" is a single assignment, and it's shared by all
+  // three views: switching Week → Day keeps you on the day you were already
+  // looking at instead of snapping back to today, and picking a day in the
+  // month grid is what Day view then opens on.
+  const [mode, setMode] = useState<CalendarViewMode>('week');
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [sheetDay, setSheetDay] = useState<Date | null>(null);
   const [deleting, setDeleting] = useState<ScheduledShift | null>(null);
@@ -148,8 +175,14 @@ export function ShiftCalendarScreen() {
   } | null>(null);
 
   const days = useMemo(() => weekDays(anchor), [anchor]);
-  const rangeStartIso = useMemo(() => startOfWeek(anchor).toISOString(), [anchor]);
-  const rangeEndIso = useMemo(() => addDays(startOfWeek(anchor), 7).toISOString(), [anchor]);
+  const gridDays = useMemo(() => monthGridDays(anchor), [anchor]);
+  const weekdays = useMemo(() => weekdayInitials(), []);
+  // One fetch window per view. The month case covers the whole grid, leading
+  // and trailing days included, so the days bleeding in from the neighbouring
+  // months aren't drawn empty when they aren't.
+  const range = useMemo(() => visibleRange(mode, anchor), [mode, anchor]);
+  const rangeStartIso = range.start.toISOString();
+  const rangeEndIso = range.end.toISOString();
 
   const { shifts, loading, error, refetch, addShift, setClaim, deleteShift } = useScheduledShifts(
     patient.id,
@@ -210,6 +243,61 @@ export function ShiftCalendarScreen() {
     await applyClaim(slot, claiming);
   };
 
+  // One slot row, wired identically wherever it's drawn — the day list, a
+  // week column, or the day picked out of the month grid. Claiming, releasing
+  // and removing behave the same in all three views because all three end up
+  // here.
+  const renderSlot = (slot: ScheduledShift) => (
+    <SlotRow
+      key={slot.id}
+      slot={slot}
+      isMine={slot.caretakerId === user.id}
+      canAct={claimable}
+      canDelete={isPrimary || slot.createdBy === user.id}
+      onToggleClaim={() => handleToggleClaim(slot)}
+      onDelete={() => setDeleting(slot)}
+    />
+  );
+
+  // A day's worth of the calendar: its heading, its add affordance, and its
+  // slots. `heading` is dropped in Day view, where the navigation bar
+  // directly above is already showing the date.
+  const renderDay = (day: Date, { heading = true }: { heading?: boolean } = {}) => {
+    const daySlots = slotsByDay.get(day.toDateString()) ?? [];
+    const isToday = isSameDay(day, today);
+    return (
+      <>
+        {heading && (
+          <View style={styles.dayHeader}>
+            <Text
+              style={[
+                styles.dayHeading,
+                { color: isToday ? accent : text },
+                isToday && styles.dayHeadingToday,
+              ]}>
+              {formatDayHeading(day)}
+              {isToday ? ' · Today' : ''}
+            </Text>
+            {schedulable && (
+              <Pressable
+                onPress={() => setSheetDay(day)}
+                hitSlop={8}
+                accessibilityLabel={`Add a shift on ${formatDayHeading(day)}`}
+                style={({ pressed }) => pressed && styles.dim}>
+                <Text style={[styles.dayAdd, { color: accent }]}>+</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {daySlots.length === 0 ? (
+          <Text style={[styles.dayEmpty, { color: muted }]}>Nothing scheduled</Text>
+        ) : (
+          daySlots.map(renderSlot)
+        )}
+      </>
+    );
+  };
+
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScrollView
@@ -228,7 +316,7 @@ export function ShiftCalendarScreen() {
           </View>
           {schedulable && (
             <Pressable
-              onPress={() => setSheetDay(today)}
+              onPress={() => setSheetDay(mode === 'week' ? today : anchor)}
               hitSlop={8}
               style={({ pressed }) => [
                 styles.addButton,
@@ -240,11 +328,22 @@ export function ShiftCalendarScreen() {
           )}
         </View>
 
+        {/* Day / Week / Month. The same slots, the same actions on them —
+            only how much of the calendar is on screen at once changes. */}
+        <PillSelect
+          options={CALENDAR_VIEW_MODES.map((value) => ({
+            value,
+            label: CALENDAR_VIEW_LABEL[value],
+          }))}
+          value={mode}
+          onChange={(value) => value && setMode(value)}
+        />
+
         <View style={[styles.weekBar, { borderColor: border, backgroundColor: surface }]}>
           <Pressable
-            onPress={() => setAnchor((prev) => addDays(prev, -7))}
+            onPress={() => setAnchor((prev) => stepAnchor(mode, prev, -1))}
             hitSlop={8}
-            accessibilityLabel="Previous week"
+            accessibilityLabel={`Previous ${mode}`}
             style={({ pressed }) => [styles.weekArrow, pressed && styles.dim]}>
             <IconSymbol name="chevron.left" size={20} color={accent} />
           </Pressable>
@@ -253,14 +352,14 @@ export function ShiftCalendarScreen() {
             hitSlop={8}
             style={({ pressed }) => [styles.weekLabelWrap, pressed && styles.dim]}>
             <Text style={[styles.weekLabel, { color: text }]}>
-              {formatWeekRange(startOfWeek(anchor))}
+              {formatRangeLabel(mode, anchor)}
             </Text>
-            <Text style={[styles.weekLabelHint, { color: muted }]}>Tap for this week</Text>
+            <Text style={[styles.weekLabelHint, { color: muted }]}>{JUMP_HINT[mode]}</Text>
           </Pressable>
           <Pressable
-            onPress={() => setAnchor((prev) => addDays(prev, 7))}
+            onPress={() => setAnchor((prev) => stepAnchor(mode, prev, 1))}
             hitSlop={8}
-            accessibilityLabel="Next week"
+            accessibilityLabel={`Next ${mode}`}
             style={({ pressed }) => [styles.weekArrow, pressed && styles.dim]}>
             <IconSymbol name="chevron.right" size={20} color={accent} />
           </Pressable>
@@ -270,56 +369,94 @@ export function ShiftCalendarScreen() {
           <ActivityIndicator style={styles.loading} />
         ) : error ? (
           <Text style={[styles.errorText, { color: danger }]}>{error}</Text>
-        ) : (
+        ) : mode === 'day' ? (
+          <View style={styles.day}>{renderDay(anchor, { heading: false })}</View>
+        ) : mode === 'week' ? (
           // On a desktop-width window the seven day cards sit two-up: a
           // single column of mostly-empty days is a lot of scrolling for a
           // week that fits on one screen.
           <View style={[styles.week, isTwoColumn && styles.weekGrid]}>
-            {days.map((day) => {
-              const daySlots = slotsByDay.get(day.toDateString()) ?? [];
-              const isToday = isSameDay(day, today);
-              return (
-                <View
-                  key={day.toISOString()}
-                  style={[styles.day, isTwoColumn && styles.dayGridItem]}>
-                  <View style={styles.dayHeader}>
+            {days.map((day) => (
+              <View key={day.toISOString()} style={[styles.day, isTwoColumn && styles.dayGridItem]}>
+                {renderDay(day)}
+              </View>
+            ))}
+          </View>
+        ) : (
+          // Month: the grid answers "where are the gaps" at a glance — one
+          // dot per slot, colored the way the week view colors its rows — and
+          // the day you tap opens underneath it with the real, actionable
+          // rows. Nothing is claimable from a 40px cell, and pretending
+          // otherwise would be the one place the three views disagreed.
+          <View style={styles.month}>
+            <View style={styles.monthWeekdays}>
+              {weekdays.map((label, i) => (
+                <Text key={i} style={[styles.monthWeekday, { color: muted }]}>
+                  {label}
+                </Text>
+              ))}
+            </View>
+            <View style={styles.monthGrid}>
+              {gridDays.map((day) => {
+                const daySlots = slotsByDay.get(day.toDateString()) ?? [];
+                const isToday = isSameDay(day, today);
+                const isSelected = isSameDay(day, anchor);
+                const outside = !isSameMonth(day, anchor);
+                return (
+                  <Pressable
+                    key={day.toISOString()}
+                    onPress={() => setAnchor(startOfDay(day))}
+                    accessibilityLabel={`${formatDayLabel(day)}, ${daySlots.length} shift${
+                      daySlots.length === 1 ? '' : 's'
+                    }`}
+                    style={({ pressed }) => [
+                      styles.monthCell,
+                      { borderColor: isSelected ? accent : 'transparent' },
+                      isSelected && { backgroundColor: accentSoft },
+                      pressed && styles.dim,
+                    ]}>
                     <Text
                       style={[
-                        styles.dayHeading,
-                        { color: isToday ? accent : text },
-                        isToday && styles.dayHeadingToday,
+                        styles.monthCellNumber,
+                        { color: isToday ? accent : outside ? muted : text },
+                        (isToday || isSelected) && styles.monthCellNumberStrong,
+                        outside && styles.monthCellOutside,
                       ]}>
-                      {formatDayHeading(day)}
-                      {isToday ? ' · Today' : ''}
+                      {day.getDate()}
                     </Text>
-                    {schedulable && (
-                      <Pressable
-                        onPress={() => setSheetDay(day)}
-                        hitSlop={8}
-                        accessibilityLabel={`Add a shift on ${formatDayHeading(day)}`}
-                        style={({ pressed }) => pressed && styles.dim}>
-                        <Text style={[styles.dayAdd, { color: accent }]}>+</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                  {daySlots.length === 0 ? (
-                    <Text style={[styles.dayEmpty, { color: muted }]}>Nothing scheduled</Text>
-                  ) : (
-                    daySlots.map((slot) => (
-                      <SlotRow
-                        key={slot.id}
-                        slot={slot}
-                        isMine={slot.caretakerId === user.id}
-                        canAct={claimable}
-                        canDelete={isPrimary || slot.createdBy === user.id}
-                        onToggleClaim={() => handleToggleClaim(slot)}
-                        onDelete={() => setDeleting(slot)}
-                      />
-                    ))
-                  )}
-                </View>
-              );
-            })}
+                    <View style={styles.monthCellDots}>
+                      {daySlots.slice(0, MONTH_CELL_DOTS).map((slot) => (
+                        <View
+                          key={slot.id}
+                          style={[
+                            styles.monthDot,
+                            {
+                              backgroundColor: !slot.caretakerId
+                                ? warning
+                                : slot.caretakerId === user.id
+                                  ? accent
+                                  : border,
+                            },
+                          ]}
+                        />
+                      ))}
+                      {daySlots.length > MONTH_CELL_DOTS && (
+                        <Text style={[styles.monthDotOverflow, { color: muted }]}>
+                          +{daySlots.length - MONTH_CELL_DOTS}
+                        </Text>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.day}>
+              <Text style={[styles.monthSelectedHeading, { color: text }]}>
+                {formatDayLabel(anchor)}
+                {isSameDay(anchor, today) ? ' · Today' : ''}
+              </Text>
+              {renderDay(anchor, { heading: false })}
+            </View>
           </View>
         )}
 
@@ -469,6 +606,64 @@ const styles = StyleSheet.create({
     // Two per row, accounting for the 20px column gap.
     width: '47%',
     flexGrow: 1,
+  },
+  month: {
+    gap: 16,
+  },
+  monthWeekdays: {
+    flexDirection: 'row',
+  },
+  monthWeekday: {
+    // Same seventh-of-the-width as a grid cell, so the initials line up over
+    // the columns they label.
+    width: `${100 / DAYS_IN_WEEK}%`,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  monthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 2,
+  },
+  monthCell: {
+    width: `${100 / DAYS_IN_WEEK}%`,
+    minHeight: 52,
+    alignItems: 'center',
+    paddingTop: 4,
+    paddingBottom: 6,
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  monthCellNumber: {
+    fontSize: 14,
+  },
+  monthCellNumberStrong: {
+    fontWeight: '700',
+  },
+  monthCellOutside: {
+    opacity: 0.6,
+  },
+  monthCellDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    minHeight: 6,
+  },
+  monthDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  monthDotOverflow: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  monthSelectedHeading: {
+    fontSize: 15,
+    fontWeight: '700',
   },
   dayHeader: {
     flexDirection: 'row',

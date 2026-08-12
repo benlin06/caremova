@@ -68,6 +68,8 @@ export default function TabsLayout() {
         <Tabs.Screen name="settings-change-password" options={{ href: null }} />
         <Tabs.Screen name="settings-archived-patients" options={{ href: null }} />
         <Tabs.Screen name="invites" options={{ href: null }} />
+        <Tabs.Screen name="reports" options={{ href: null }} />
+        <Tabs.Screen name="audit" options={{ href: null }} />
       </Tabs>
     </PatientProvider>
   );

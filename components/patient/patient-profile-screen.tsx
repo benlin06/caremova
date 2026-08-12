@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -83,6 +83,7 @@ function SectionCard({
 
 export function PatientProfileScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { contentWidthStyle } = useResponsiveLayout();
   const scheme = useColorScheme() ?? 'light';
   const colors = Colors[scheme];
@@ -620,7 +621,20 @@ export function PatientProfileScreen() {
         )}
 
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: muted }]}>Activity Log</Text>
+          {/* Two ways out of the log, both open to every role: a report to
+              hand to someone who isn't in the app, and the record of what has
+              been changed in it since it was written. */}
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: muted }]}>Activity Log</Text>
+            <View style={styles.logLinks}>
+              <Pressable onPress={() => router.push('/reports')} hitSlop={8}>
+                <Text style={[styles.addLink, { color: accent }]}>Export</Text>
+              </Pressable>
+              <Pressable onPress={() => router.push('/audit')} hitSlop={8}>
+                <Text style={[styles.addLink, { color: accent }]}>Edit history</Text>
+              </Pressable>
+            </View>
+          </View>
           {logsLoading ? (
             <ActivityIndicator />
           ) : logsError ? (
@@ -918,6 +932,11 @@ const styles = StyleSheet.create({
   },
   logList: {
     gap: 8,
+  },
+  logLinks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
   },
   seeFullHistory: {
     alignSelf: 'center',
