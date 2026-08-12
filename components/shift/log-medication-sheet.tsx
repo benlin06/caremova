@@ -6,12 +6,20 @@ import { PillSelect } from '@/components/ui/pill-select';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { MedicationToday } from '@/hooks/use-todays-medications';
+import { MEDICATION_STATUS_LABEL } from '@/lib/care-report';
+import { formatClock } from '@/lib/format-time';
 
 type LogMedicationSheetProps = {
   visible: boolean;
   userId: string;
   items: MedicationToday[];
   loading: boolean;
+  // Set when the sheet was opened from a specific row in Today's
+  // Medications rather than from the Log Medication tile: that medication
+  // is the only one shown, so the tap lands straight in its flow instead of
+  // in a list the caretaker has to find it in again. The rest stay one tap
+  // away — see "Show all medications" below.
+  focusMedicationId: string | null;
   refetch: () => void;
   logMedication: (
     medicationId: string,
@@ -73,6 +81,14 @@ function MedicationRow({
           Not scheduled today{medication.frequencyLabel ? ` (${medication.frequencyLabel})` : ''}
         </Text>
       )}
+      {/* The sheet stays open after a log, so the row itself has to carry
+          the confirmation — otherwise a second dose logged in the same
+          sitting is indistinguishable from a tap that didn't take. */}
+      {medication.status !== 'pending' && medication.loggedAt && (
+        <Text style={[styles.loggedNote, { color: accent }]}>
+          {MEDICATION_STATUS_LABEL[medication.status]} at {formatClock(medication.loggedAt)}
+        </Text>
+      )}
       <PillSelect
         options={STATUS_OPTIONS}
         value={selected}
@@ -111,6 +127,7 @@ export function LogMedicationSheet({
   userId,
   items,
   loading,
+  focusMedicationId,
   refetch,
   logMedication,
   onClose,
@@ -118,17 +135,29 @@ export function LogMedicationSheet({
 }: LogMedicationSheetProps) {
   const [notesByMed, setNotesByMed] = useState<Record<string, string>>({});
   const [loggingId, setLoggingId] = useState<string | null>(null);
+  // Only meaningful while focusMedicationId is set — the escape hatch from
+  // the single-medication view back to the whole list.
+  const [showAll, setShowAll] = useState(false);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
+  const border = useThemeColor({}, 'border');
+  const accent = useThemeColor({}, 'accent');
 
   useEffect(() => {
     if (visible) {
       refetch();
       setNotesByMed({});
+      setShowAll(false);
     }
   }, [visible, refetch]);
 
+  // Deliberately does NOT close the sheet. Medications come in rounds — the
+  // morning three, the evening two — and closing after each one made logging
+  // a round mean reopening and re-finding the list every time. The row the
+  // caretaker just logged re-renders with its new status (items is the same
+  // useTodaysMedications state the Shift screen renders), so the sheet
+  // doubles as the confirmation, and the button below is how it's left.
   const handleLog = async (medicationId: string, medicationName: string, status: MedicationLogStatus) => {
     setLoggingId(medicationId);
     const { error } = await logMedication(medicationId, status, userId, notesByMed[medicationId]);
@@ -137,9 +166,19 @@ export function LogMedicationSheet({
       onToast(`Couldn't log: ${error}`);
       return;
     }
+    // The note belonged to that one dose, not to the next one logged in the
+    // same sitting.
+    setNotesByMed((prev) => ({ ...prev, [medicationId]: '' }));
     onToast(`${medicationName} logged as ${status}`);
-    onClose();
   };
+
+  const focused = focusMedicationId
+    ? items.find((medication) => medication.id === focusMedicationId) ?? null
+    : null;
+  // A focused medication that's since been deleted falls back to the full
+  // list rather than to an empty sheet.
+  const singleView = !!focused && !showAll;
+  const visibleItems = singleView && focused ? [focused] : items;
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -152,21 +191,41 @@ export function LogMedicationSheet({
             No medications yet — add one from the Patient tab.
           </Text>
         ) : (
-          <View style={styles.list}>
-            {items.map((medication) => (
-              <MedicationRow
-                key={medication.id}
-                medication={medication}
-                submitting={loggingId === medication.id}
-                notes={notesByMed[medication.id] ?? ''}
-                onNotesChange={(value) =>
-                  setNotesByMed((prev) => ({ ...prev, [medication.id]: value }))
-                }
-                onSubmit={(status) => handleLog(medication.id, medication.name, status)}
-              />
-            ))}
-          </View>
+          <>
+            <View style={styles.list}>
+              {visibleItems.map((medication) => (
+                <MedicationRow
+                  key={medication.id}
+                  medication={medication}
+                  submitting={loggingId === medication.id}
+                  notes={notesByMed[medication.id] ?? ''}
+                  onNotesChange={(value) =>
+                    setNotesByMed((prev) => ({ ...prev, [medication.id]: value }))
+                  }
+                  onSubmit={(status) => handleLog(medication.id, medication.name, status)}
+                />
+              ))}
+            </View>
+
+            {singleView && items.length > 1 && (
+              <Pressable
+                onPress={() => setShowAll(true)}
+                style={({ pressed }) => [styles.linkButton, pressed && styles.dim]}>
+                <Text style={[styles.linkText, { color: accent }]}>
+                  Show all medications ({items.length})
+                </Text>
+              </Pressable>
+            )}
+          </>
         )}
+
+        {/* The sheet no longer closes itself after a log, so it needs a way
+            out that isn't the backdrop. */}
+        <Pressable
+          onPress={onClose}
+          style={({ pressed }) => [styles.doneButton, { borderColor: border }, pressed && styles.dim]}>
+          <Text style={[styles.doneText, { color: text }]}>Done</Text>
+        </Pressable>
       </View>
     </BottomSheet>
   );
@@ -204,6 +263,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: -4,
   },
+  loggedNote: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: -4,
+  },
   medName: {
     fontSize: 16,
     fontWeight: '600',
@@ -230,5 +294,24 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 14,
     fontWeight: '700',
+  },
+  linkButton: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  linkText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  doneButton: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  doneText: {
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

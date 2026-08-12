@@ -10,6 +10,7 @@ import { CoverageCard } from '@/components/shift/coverage-card';
 import { FlagsList } from '@/components/shift/flags-list';
 import { HandoffNoteCard } from '@/components/shift/handoff-note-card';
 import { LogActivitySheet } from '@/components/shift/log-activity-sheet';
+import { LogMedicationSheet } from '@/components/shift/log-medication-sheet';
 import { PatientHeader } from '@/components/shift/patient-header';
 import { ShiftControl } from '@/components/shift/shift-control';
 import { ShiftCorrectionSheet } from '@/components/shift/shift-correction-sheet';
@@ -18,6 +19,7 @@ import { TodaysMedicationsCard } from '@/components/shift/todays-medications-car
 import { Toast } from '@/components/ui/toast';
 import { useActivityNames } from '@/hooks/use-activity-names';
 import { useFlagPresets } from '@/hooks/use-flag-presets';
+import { useIntakeItems } from '@/hooks/use-intake-items';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useMyRole } from '@/hooks/use-my-role';
 import { useShiftCoverage } from '@/hooks/use-shift-coverage';
@@ -44,6 +46,11 @@ export function ShiftScreen() {
   // Non-null when the sheet was opened to close out an activity already in
   // progress (from the ongoing card) rather than to log a new one.
   const [endingActivity, setEndingActivity] = useState<ActivitySession | null>(null);
+  const [medicationSheetVisible, setMedicationSheetVisible] = useState(false);
+  // Non-null when the sheet was opened from a row in Today's Medications
+  // rather than from the Log Medication tile — see LogMedicationSheet's
+  // focusMedicationId.
+  const [focusMedicationId, setFocusMedicationId] = useState<string | null>(null);
 
   const {
     loading: dataLoading,
@@ -57,6 +64,7 @@ export function ShiftScreen() {
     lastEndedShift,
     isMyShift,
     shiftSummary,
+    shiftEntries,
     refreshAll,
     refreshShiftActivity,
     startShift,
@@ -84,6 +92,9 @@ export function ShiftScreen() {
   // Quick-select chips for the activity name, built from this patient's own
   // history — so they need refetching whenever a new activity is logged.
   const { names: activityNames, refetch: refetchActivityNames } = useActivityNames(patient.id);
+  // The same idea for the food/fluid item field — refetched after each
+  // intake so a newly typed item is a chip the next time the sheet opens.
+  const { items: intakeItems, refetch: refetchIntakeItems } = useIntakeItems(patient.id);
   // The calendar, surfaced where the caretakers actually are: open slots
   // nobody has claimed in the next couple of days, and my own claimed slot
   // if it's the one happening now.
@@ -117,9 +128,10 @@ export function ShiftScreen() {
     useCallback(() => {
       refreshAll();
       refetchActivityNames();
+      refetchIntakeItems();
       refetchFlagPresets();
       refetchCoverage();
-    }, [refreshAll, refetchActivityNames, refetchFlagPresets, refetchCoverage])
+    }, [refreshAll, refetchActivityNames, refetchIntakeItems, refetchFlagPresets, refetchCoverage])
   );
 
   const logMedication = async (
@@ -132,6 +144,11 @@ export function ShiftScreen() {
     if (!result.error) refreshShiftActivity();
     return result;
   };
+
+  // The same gate ShiftControl applies to its action tiles: on my own shift,
+  // or a role that logs without one. Rows in Today's Medications are only
+  // tappable when it holds, and the sheet is only mounted then.
+  const canLogNow = isMyShift || canLogWithoutShift;
 
   // Waits on the role too, not just the data. Which controls belong on this
   // screen is now a function of the role — Start Shift for the rota, the
@@ -163,7 +180,11 @@ export function ShiftScreen() {
         <View style={isTwoColumn ? styles.columns : styles.stack}>
           <View style={isTwoColumn ? styles.column : styles.stack}>
             <View style={styles.section}>
-              <HandoffNoteCard note={handoffNote} shiftSummary={isMyShift ? shiftSummary : null} />
+              <HandoffNoteCard
+                note={handoffNote}
+                shiftSummary={isMyShift ? shiftSummary : null}
+                shiftEntries={shiftEntries}
+              />
               <FlagsList flags={openFlags} />
               <ActiveActivitiesCard
                 activities={activeActivities}
@@ -180,6 +201,14 @@ export function ShiftScreen() {
               items={medications.items}
               loading={medications.loading}
               refetch={medications.refetch}
+              onQuickLog={
+                canLogNow
+                  ? (medication) => {
+                      setFocusMedicationId(medication.id);
+                      setMedicationSheetVisible(true);
+                    }
+                  : undefined
+              }
             />
           </View>
 
@@ -198,18 +227,18 @@ export function ShiftScreen() {
             />
 
             <ShiftControl
-              userId={user.id}
               myShift={myShift}
               otherActiveShifts={otherActiveShifts}
               canStartShift={canStartShift}
               canLogWithoutShift={canLogWithoutShift}
               scheduledSlot={myCurrentSlot}
-              medications={medications.items}
-              medicationsLoading={medications.loading}
-              refetchMedications={medications.refetch}
-              onLogMedication={logMedication}
               onStartShift={startShift}
-              onLogIntake={logIntake}
+              intakeItemSuggestions={intakeItems}
+              onLogIntake={async (type, amount, item, notes) => {
+                const result = await logIntake(type, amount, item, notes);
+                if (!result.error) refetchIntakeItems();
+                return result;
+              }}
               onLogStatusCheck={logStatusCheck}
               onRaiseFlag={raiseFlag}
               flagPresets={flagPresets}
@@ -223,6 +252,10 @@ export function ShiftScreen() {
               onLogActivity={() => {
                 setEndingActivity(null);
                 setActivitySheetVisible(true);
+              }}
+              onLogMedication={() => {
+                setFocusMedicationId(null);
+                setMedicationSheetVisible(true);
               }}
             />
 
@@ -246,6 +279,22 @@ export function ShiftScreen() {
         </View>
       </ScrollView>
       <Toast message={message} action={action} />
+      {/* Mounted here rather than inside ShiftControl because two things
+          open it: the Log Medication tile, and a row in Today's
+          Medications (which passes that medication as the focus). */}
+      {canLogNow && (
+        <LogMedicationSheet
+          visible={medicationSheetVisible}
+          userId={user.id}
+          items={medications.items}
+          loading={medications.loading}
+          focusMedicationId={focusMedicationId}
+          refetch={medications.refetch}
+          logMedication={logMedication}
+          onClose={() => setMedicationSheetVisible(false)}
+          onToast={showToast}
+        />
+      )}
       <LogActivitySheet
         visible={activitySheetVisible}
         endingActivity={endingActivity}

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useThemeColor } from '@/hooks/use-theme-color';
 
@@ -36,7 +36,16 @@ export function PillSelect<T extends string>({
         return (
           <Pressable
             key={option.value}
-            onPress={() => onChange(selected && allowDeselect ? null : option.value)}
+            onPress={() => {
+              // Moving to a pill means the caretaker is done with whatever
+              // field they were typing in. BottomSheet's ScrollView uses
+              // keyboardShouldPersistTaps="handled", so a tap a Pressable
+              // handles never reaches its dismiss-on-tap wrapper — without
+              // this, the keyboard sits over the sheet until "Done" is
+              // pressed (the Log Activity time field, most visibly).
+              Keyboard.dismiss();
+              onChange(selected && allowDeselect ? null : option.value);
+            }}
             disabled={disabled}
             style={({ pressed }) => [
               styles.pill,

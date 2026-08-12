@@ -164,11 +164,12 @@ export function renderReportHtml(report: CareReport): string {
   const intakeSection = section(
     'Food & fluid',
     table(
-      ['Time', 'Type', 'Amount', 'Notes', 'Logged by'],
+      ['Time', 'Type', 'Item', 'Amount', 'Notes', 'Logged by'],
       report.intake.map((entry) =>
         row([
           formatReportClock(entry.at),
           entry.type === 'food' ? 'Food' : 'Fluid',
+          entry.item,
           entry.amount ? (INTAKE_AMOUNT_LABEL[entry.amount] ?? entry.amount) : null,
           entry.notes,
           entry.actor,

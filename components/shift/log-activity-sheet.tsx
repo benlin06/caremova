@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { DateTimeField } from '@/components/ui/date-time-field';
@@ -87,6 +87,11 @@ export function LogActivitySheet({
 
   const handleConfirm = async () => {
     if (!canSubmit) return;
+    // The sheet is about to be replaced by a toast; leaving the keyboard up
+    // over it is the state this was reported in. Safe to do before reading
+    // the times because DateTimeField applies them as they're typed rather
+    // than on blur.
+    Keyboard.dismiss();
     setSubmitting(true);
     setErrorMessage(null);
 
@@ -147,7 +152,13 @@ export function LogActivitySheet({
                     return (
                       <Pressable
                         key={suggestion}
-                        onPress={() => setName(active ? '' : suggestion)}
+                        onPress={() => {
+                          // Same reason as PillSelect: a tap this Pressable
+                          // handles never reaches the sheet's
+                          // dismiss-on-tap wrapper.
+                          Keyboard.dismiss();
+                          setName(active ? '' : suggestion);
+                        }}
                         disabled={submitting}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}

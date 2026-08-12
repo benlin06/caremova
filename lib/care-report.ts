@@ -29,6 +29,10 @@ export type ReportMedication = {
 
 export type ReportIntake = {
   type: 'food' | 'fluid';
+  // What it was ("Water", "Soup") — intake_log.item, separate from the
+  // portion in `amount`. Null on entries logged before the item field
+  // existed, and on ones logged without naming it.
+  item: string | null;
   amount: string | null;
   at: string;
   notes: string | null;
@@ -308,7 +312,7 @@ export async function fetchCareReport(
       .order('administered_time', { ascending: true }),
     supabase
       .from('intake_log')
-      .select('id, type, timestamp, end_time, amount, detail, logged_by:logged_by(name)')
+      .select('id, type, timestamp, end_time, amount, item, detail, logged_by:logged_by(name)')
       .eq('patient_id', patient.id)
       .gte('timestamp', startIso)
       .lt('timestamp', endIso)
@@ -372,6 +376,7 @@ export async function fetchCareReport(
       .filter((row) => row.type === 'food' || row.type === 'fluid')
       .map((row) => ({
         type: row.type as 'food' | 'fluid',
+        item: row.item,
         amount: row.amount,
         at: row.timestamp,
         notes: row.detail,

@@ -118,7 +118,7 @@ export function useActivityLog(patientId: string | null) {
         .order('administered_time', { ascending: false }),
       supabase
         .from('intake_log')
-        .select('id, type, timestamp, end_time, amount, detail, logged_by:logged_by(name)')
+        .select('id, type, timestamp, end_time, amount, item, detail, logged_by:logged_by(name)')
         .eq('patient_id', patientId)
         .order('timestamp', { ascending: false }),
       supabase
@@ -225,12 +225,17 @@ export function useActivityLog(patientId: string | null) {
       }
       const typeLabel = row.type === 'food' ? 'Food' : 'Fluid';
       const amountLabel = row.amount ? (INTAKE_AMOUNT_LABEL[row.amount] ?? row.amount) : null;
+      // What it was, when it was named, leads — "Soup — most" says more at a
+      // glance than "Food intake — most". The Food/Fluid label is what the
+      // entry falls back to, so an entry logged without an item reads
+      // exactly as it always did.
+      const intakeLabel = (row.item as string | null)?.trim() || `${typeLabel} intake`;
       return {
         id: `intake-${row.id}`,
         rawId: row.id,
         kind: 'intake',
         timestamp: row.timestamp,
-        title: amountLabel ? `${typeLabel} intake — ${amountLabel}` : `${typeLabel} intake`,
+        title: amountLabel ? `${intakeLabel} — ${amountLabel}` : intakeLabel,
         subtitle: row.detail ?? null,
         actorName: actorName(row.logged_by),
         notes: row.detail ?? null,

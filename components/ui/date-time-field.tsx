@@ -1,4 +1,4 @@
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useThemeColor } from '@/hooks/use-theme-color';
 
@@ -52,10 +52,25 @@ export function DateTimeField({ value, onChange, disabled }: DateTimeFieldProps)
         <Text style={[styles.label, { color: muted }]}>Date</Text>
         <TextInput
           defaultValue={dateText}
+          // Applied as it's typed, not only when editing ends: with the
+          // keyboard up, a tap on the sheet's confirm button doesn't
+          // necessarily blur first, so a value that only landed
+          // onEndEditing could be silently dropped by the very action it
+          // was typed for. Partial input matches neither pattern and is
+          // simply ignored until it's complete, so the field stays
+          // uncontrolled and typing is never fought.
+          onChangeText={applyDate}
           onEndEditing={(e) => applyDate(e.nativeEvent.text)}
           editable={!disabled}
           placeholder="YYYY-MM-DD"
           placeholderTextColor={muted}
+          // A number pad has no return key, so the field needs a way out
+          // that isn't the sheet's "Done" bar: this one closes on submit,
+          // and every other control in the sheet dismisses the keyboard
+          // when tapped (see PillSelect).
+          returnKeyType="done"
+          submitBehavior="blurAndSubmit"
+          onSubmitEditing={Keyboard.dismiss}
           style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
         />
       </View>
@@ -63,10 +78,14 @@ export function DateTimeField({ value, onChange, disabled }: DateTimeFieldProps)
         <Text style={[styles.label, { color: muted }]}>Time (24h)</Text>
         <TextInput
           defaultValue={timeText}
+          onChangeText={applyTime}
           onEndEditing={(e) => applyTime(e.nativeEvent.text)}
           editable={!disabled}
           placeholder="HH:MM"
           placeholderTextColor={muted}
+          returnKeyType="done"
+          submitBehavior="blurAndSubmit"
+          onSubmitEditing={Keyboard.dismiss}
           style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
         />
       </View>

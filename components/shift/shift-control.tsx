@@ -5,14 +5,11 @@ import { ActionTile } from '@/components/shift/action-tile';
 import { CheckInSheet } from '@/components/shift/check-in-sheet';
 import { EndShiftSheet } from '@/components/shift/end-shift-sheet';
 import { LogIntakeSheet } from '@/components/shift/log-intake-sheet';
-import { LogMedicationSheet } from '@/components/shift/log-medication-sheet';
 import { LogSleepSheet } from '@/components/shift/log-sleep-sheet';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { FlagPreset } from '@/hooks/use-flag-presets';
-import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { ActiveShift, CheckInStatus, Severity, SleepSession } from '@/hooks/use-shift-screen';
 import type { CoverageSlot } from '@/hooks/use-shift-coverage';
-import type { MedicationToday } from '@/hooks/use-todays-medications';
 import { formatSlotTimeRange } from '@/lib/calendar';
 import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 
@@ -24,7 +21,6 @@ import { formatDuration, formatRelativeShort } from '@/lib/format-time';
 const LONG_SHIFT_HOURS = 12;
 
 type ShiftControlProps = {
-  userId: string;
   // My own open shift, if I have one. Someone else being on shift no longer
   // stands in the way of starting mine — see otherActiveShifts.
   myShift: ActiveShift | null;
@@ -43,19 +39,14 @@ type ShiftControlProps = {
   // hour), if any. See useShiftCoverage — a claimed slot and the shift it
   // stands for used to be two unconnected screens.
   scheduledSlot: CoverageSlot | null;
-  medications: MedicationToday[];
-  medicationsLoading: boolean;
-  refetchMedications: () => void;
-  onLogMedication: (
-    medicationId: string,
-    status: MedicationLogStatus,
-    administeredBy: string,
-    notes?: string
-  ) => Promise<{ error: string | null }>;
   onStartShift: () => Promise<{ error: string | null }>;
+  // Food/fluid quick-select chips, newest-used first — the same
+  // history-derived idea the activity name field uses.
+  intakeItemSuggestions: string[];
   onLogIntake: (
     type: 'food' | 'fluid',
     amount: string,
+    item?: string,
     notes?: string
   ) => Promise<{ error: string | null }>;
   onLogStatusCheck: (
@@ -79,20 +70,20 @@ type ShiftControlProps = {
   // component, because the ongoing-activity card up there opens the same
   // sheet to end an activity — one sheet, two entry points.
   onLogActivity: () => void;
+  // Log Medication is owned up there for the same reason: a row in Today's
+  // Medications opens it on that one medication, and two copies of the
+  // sheet would be two copies of its state.
+  onLogMedication: () => void;
 };
 
 export function ShiftControl({
-  userId,
   myShift,
   otherActiveShifts,
   canStartShift,
   canLogWithoutShift,
   scheduledSlot,
-  medications,
-  medicationsLoading,
-  refetchMedications,
-  onLogMedication,
   onStartShift,
+  intakeItemSuggestions,
   onLogIntake,
   onLogStatusCheck,
   onRaiseFlag,
@@ -105,11 +96,11 @@ export function ShiftControl({
   onEndSleep,
   onLogCompletedSleep,
   onLogActivity,
+  onLogMedication,
 }: ShiftControlProps) {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [endShiftVisible, setEndShiftVisible] = useState(false);
-  const [medicationVisible, setMedicationVisible] = useState(false);
   const [intakeVisible, setIntakeVisible] = useState(false);
   const [checkInVisible, setCheckInVisible] = useState(false);
   const [sleepVisible, setSleepVisible] = useState(false);
@@ -193,7 +184,7 @@ export function ShiftControl({
        Log Intake sheet would bury a distinct kind of event under a
        food/fluid flow. */
     <View style={styles.grid}>
-      <ActionTile icon="pills.fill" label="Log Medication" onPress={() => setMedicationVisible(true)} />
+      <ActionTile icon="pills.fill" label="Log Medication" onPress={onLogMedication} />
       <ActionTile icon="drop.fill" label="Log Intake" onPress={() => setIntakeVisible(true)} />
       <ActionTile
         icon="moon.fill"
@@ -211,18 +202,9 @@ export function ShiftControl({
   // two paths would quietly drift apart.
   const actionSheets = showActions ? (
     <>
-      <LogMedicationSheet
-        visible={medicationVisible}
-        userId={userId}
-        items={medications}
-        loading={medicationsLoading}
-        refetch={refetchMedications}
-        logMedication={onLogMedication}
-        onClose={() => setMedicationVisible(false)}
-        onToast={onToast}
-      />
       <LogIntakeSheet
         visible={intakeVisible}
+        itemSuggestions={intakeItemSuggestions}
         onClose={() => setIntakeVisible(false)}
         onConfirm={onLogIntake}
       />

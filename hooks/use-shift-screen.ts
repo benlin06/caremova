@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { MedicationLogStatus } from '@/hooks/use-medications';
+import { MEDICATION_STATUS_LABEL } from '@/lib/care-report';
 import { formatClock } from '@/lib/format-time';
+import { SEVERITY_LABEL } from '@/lib/severity';
 import { supabase } from '@/lib/supabase';
 
 export type Severity = 'low' | 'med' | 'high';
@@ -81,12 +83,15 @@ export type ActivitySession = {
 // end-of-shift handoff draft, so what the caretaker sees during the shift
 // is exactly what the next caretaker inherits.
 type ShiftActivity = {
-  medications: { name: string; status: MedicationLogStatus; at: string }[];
-  intake: { type: string; amount: string | null; at: string }[];
-  checkIns: { status: CheckInStatus; at: string }[];
-  sleep: { startedAt: string; endedAt: string | null }[];
-  activities: { name: string; startedAt: string; endedAt: string | null }[];
-  flagCount: number;
+  medications: { id: string; name: string; status: MedicationLogStatus; at: string }[];
+  intake: { id: string; type: string; item: string | null; amount: string | null; at: string }[];
+  checkIns: { id: string; status: CheckInStatus; at: string }[];
+  sleep: { id: string; startedAt: string; endedAt: string | null }[];
+  activities: { id: string; name: string; startedAt: string; endedAt: string | null }[];
+  // Full rows rather than the bare count this used to keep: the summary line
+  // only ever needed "3 flags raised", but the expanded view (see
+  // shiftEntries) has to be able to say which three.
+  flags: { id: string; severity: Severity; description: string; at: string }[];
 };
 
 const EMPTY_SHIFT_ACTIVITY: ShiftActivity = {
@@ -95,8 +100,80 @@ const EMPTY_SHIFT_ACTIVITY: ShiftActivity = {
   checkIns: [],
   sleep: [],
   activities: [],
-  flagCount: 0,
+  flags: [],
 };
+
+// One logged event, resolved for display. The expanded "This shift so far"
+// view renders these — every one of them, in the order they happened, with
+// nothing capped. Contrast buildShiftSummary below, which compresses the
+// same data into a few lines and (for the on-screen card) truncates it.
+export type ShiftEntry = {
+  id: string;
+  kind: 'medication' | 'intake' | 'checkIn' | 'sleep' | 'activity' | 'flag';
+  at: string;
+  title: string;
+  detail: string | null;
+};
+
+// The whole shift as a flat, chronological list. Built from exactly the
+// same ShiftActivity the summary is built from, so the expanded view can
+// never show something the card is unaware of — it just stops leaving
+// things out.
+function buildShiftEntries(activity: ShiftActivity): ShiftEntry[] {
+  const entries: ShiftEntry[] = [
+    ...activity.medications.map((m) => ({
+      id: `med-${m.id}`,
+      kind: 'medication' as const,
+      at: m.at,
+      title: m.name,
+      detail: MEDICATION_STATUS_LABEL[m.status],
+    })),
+    ...activity.intake.map((i) => {
+      const amount = i.amount ? INTAKE_AMOUNT_LABEL[i.amount] ?? i.amount : null;
+      const typeLabel = i.type === 'food' ? 'Food' : 'Fluid';
+      return {
+        id: `intake-${i.id}`,
+        kind: 'intake' as const,
+        at: i.at,
+        title: i.item?.trim() || typeLabel,
+        detail: [i.item ? typeLabel : null, amount].filter(Boolean).join(' · ') || null,
+      };
+    }),
+    ...activity.checkIns.map((c) => ({
+      id: `check-${c.id}`,
+      kind: 'checkIn' as const,
+      at: c.at,
+      title: 'Checked in',
+      detail: c.status,
+    })),
+    ...activity.sleep.map((s) => ({
+      id: `sleep-${s.id}`,
+      kind: 'sleep' as const,
+      at: s.startedAt,
+      title: 'Sleep',
+      detail: s.endedAt
+        ? `${formatClock(s.startedAt)}–${formatClock(s.endedAt)}`
+        : `from ${formatClock(s.startedAt)} · ongoing`,
+    })),
+    ...activity.activities.map((a) => ({
+      id: `activity-${a.id}`,
+      kind: 'activity' as const,
+      at: a.startedAt,
+      title: a.name,
+      detail: a.endedAt
+        ? `${formatClock(a.startedAt)}–${formatClock(a.endedAt)}`
+        : `from ${formatClock(a.startedAt)} · ongoing`,
+    })),
+    ...activity.flags.map((f) => ({
+      id: `flag-${f.id}`,
+      kind: 'flag' as const,
+      at: f.at,
+      title: f.description,
+      detail: `${SEVERITY_LABEL[f.severity]} severity`,
+    })),
+  ];
+  return entries.sort((a, b) => a.at.localeCompare(b.at));
+}
 
 const INTAKE_AMOUNT_LABEL: Record<string, string> = {
   all: 'all',
@@ -147,7 +224,11 @@ function buildShiftSummary(activity: ShiftActivity, { cap }: { cap?: number } = 
         intake.items
           .map((i) => {
             const amount = i.amount ? INTAKE_AMOUNT_LABEL[i.amount] ?? i.amount : null;
-            return `${i.type}${amount ? ` — ${amount}` : ''} (${formatClock(i.at)})`;
+            // The item when it was named ("soup — most"), the food/fluid
+            // type when it wasn't, so the next caretaker reads what was
+            // actually taken rather than a category.
+            const what = i.item?.trim() || i.type;
+            return `${what}${amount ? ` — ${amount}` : ''} (${formatClock(i.at)})`;
           })
           .join('; ') +
         '.'
@@ -182,8 +263,8 @@ function buildShiftSummary(activity: ShiftActivity, { cap }: { cap?: number } = 
         '.'
     );
   }
-  if (activity.flagCount > 0) {
-    lines.push(`${activity.flagCount} flag${activity.flagCount === 1 ? '' : 's'} raised.`);
+  if (activity.flags.length > 0) {
+    lines.push(`${activity.flags.length} flag${activity.flags.length === 1 ? '' : 's'} raised.`);
   }
   if (lines.length === 0) return 'No activity logged this shift.';
   return lines.join('\n');
@@ -393,15 +474,16 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
         .order('administered_time', { ascending: true }),
       supabase
         .from('intake_log')
-        .select('id, type, amount, timestamp, end_time')
+        .select('id, type, amount, item, timestamp, end_time')
         .eq('patient_id', patientId)
         .gte('timestamp', since)
         .order('timestamp', { ascending: true }),
       supabase
         .from('issue_flag')
-        .select('id')
+        .select('id, severity, description, created_at')
         .eq('patient_id', patientId)
-        .gte('created_at', since),
+        .gte('created_at', since)
+        .order('created_at', { ascending: true }),
     ]);
 
     const intakeRows = intakeLogs.data ?? [];
@@ -409,6 +491,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       medications: (medLogs.data ?? []).map((row) => {
         const medication = Array.isArray(row.medication) ? row.medication[0] : row.medication;
         return {
+          id: row.id,
           name: medication?.name ?? 'Medication',
           status: row.status as MedicationLogStatus,
           at: row.administered_time ?? since,
@@ -416,21 +499,33 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
       }),
       intake: intakeRows
         .filter((row) => row.type === 'food' || row.type === 'fluid')
-        .map((row) => ({ type: row.type, amount: row.amount, at: row.timestamp })),
+        .map((row) => ({
+          id: row.id,
+          type: row.type,
+          item: row.item,
+          amount: row.amount,
+          at: row.timestamp,
+        })),
       checkIns: intakeRows
         .filter((row) => row.type === 'status_check')
-        .map((row) => ({ status: row.amount as CheckInStatus, at: row.timestamp })),
+        .map((row) => ({ id: row.id, status: row.amount as CheckInStatus, at: row.timestamp })),
       sleep: intakeRows
         .filter((row) => row.type === 'sleep')
-        .map((row) => ({ startedAt: row.timestamp, endedAt: row.end_time })),
+        .map((row) => ({ id: row.id, startedAt: row.timestamp, endedAt: row.end_time })),
       activities: intakeRows
         .filter((row) => row.type === 'activity')
         .map((row) => ({
+          id: row.id,
           name: row.amount ?? 'Activity',
           startedAt: row.timestamp,
           endedAt: row.end_time,
         })),
-      flagCount: (flags.data ?? []).length,
+      flags: (flags.data ?? []).map((row) => ({
+        id: row.id,
+        severity: row.severity as Severity,
+        description: row.description,
+        at: row.created_at,
+      })),
     });
   }, [patientId, myShift]);
 
@@ -482,12 +577,29 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
 
   const draftHandoffSummary = useCallback(() => buildShiftSummary(shiftActivity), [shiftActivity]);
 
+  // Everything logged this shift, uncapped — what the "This shift so far"
+  // card shows once it's expanded. Empty when I'm not on shift, matching
+  // shiftSummary below.
+  const shiftEntries = useMemo(
+    () => (myShift ? buildShiftEntries(shiftActivity) : []),
+    [myShift, shiftActivity]
+  );
+
+  // `item` is what was eaten or drunk ("Water", "Soup") and `amount` is how
+  // much of it — two different facts, stored in two columns, so a report can
+  // put each in its own place. Optional: an intake logged without naming the
+  // item is still a valid intake.
   const logIntake = useCallback(
-    async (type: 'food' | 'fluid', amount: string, notes?: string) => {
+    async (type: 'food' | 'fluid', amount: string, item?: string, notes?: string) => {
       if (!patientId || !userId) return { error: 'Not ready yet' };
-      const { error } = await supabase
-        .from('intake_log')
-        .insert({ patient_id: patientId, logged_by: userId, type, amount, detail: notes?.trim() || null });
+      const { error } = await supabase.from('intake_log').insert({
+        patient_id: patientId,
+        logged_by: userId,
+        type,
+        amount,
+        item: item?.trim() || null,
+        detail: notes?.trim() || null,
+      });
       if (error) return { error: error.message };
       await refreshShiftActivity();
       return { error: null };
@@ -714,6 +826,7 @@ export function useShiftScreen(patientId: string | null, userId: string | null) 
     lastEndedShift,
     isMyShift: !!myShift,
     shiftSummary: myShift ? buildShiftSummary(shiftActivity, { cap: SHIFT_SUMMARY_DISPLAY_CAP }) : null,
+    shiftEntries,
     refreshAll,
     refreshShiftActivity,
     startShift,

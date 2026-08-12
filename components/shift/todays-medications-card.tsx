@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { IconSymbol } from '@/components/ui/icon-symbol';
 
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { MedicationToday, MedicationTodayStatus } from '@/hooks/use-todays-medications';
@@ -24,14 +26,34 @@ function useStatusColor(status: MedicationTodayStatus) {
   return muted;
 }
 
-function MedicationRow({ item, showDivider }: { item: MedicationToday; showDivider: boolean }) {
+function MedicationRow({
+  item,
+  showDivider,
+  onPress,
+}: {
+  item: MedicationToday;
+  showDivider: boolean;
+  // Undefined for anyone who can't log right now (no shift, and not a role
+  // that logs directly) — the list then reads exactly as it always did,
+  // rather than offering a tap that would be refused.
+  onPress?: () => void;
+}) {
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
   const color = useStatusColor(item.status);
 
   return (
-    <View style={[styles.row, showDivider && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `Log ${item.name}` : undefined}
+      style={({ pressed }) => [
+        styles.row,
+        showDivider && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+        pressed && onPress && styles.dim,
+      ]}>
       <View style={styles.rowLeft}>
         <Text style={[styles.name, { color: text }]} numberOfLines={1}>
           {item.name}
@@ -49,7 +71,8 @@ function MedicationRow({ item, showDivider }: { item: MedicationToday; showDivid
           <Text style={[styles.statusLabel, { color }]}>{STATUS_LABEL[item.status]}</Text>
         </View>
       </View>
-    </View>
+      {onPress && <IconSymbol name="chevron.right" size={16} color={muted} />}
+    </Pressable>
   );
 }
 
@@ -57,9 +80,17 @@ type TodaysMedicationsCardProps = {
   items: MedicationToday[];
   loading: boolean;
   refetch: () => void;
+  // Opens Log Medication on that one medication. Omitted when logging isn't
+  // available to this person right now, which is what makes the rows inert.
+  onQuickLog?: (medication: MedicationToday) => void;
 };
 
-export function TodaysMedicationsCard({ items, loading, refetch }: TodaysMedicationsCardProps) {
+export function TodaysMedicationsCard({
+  items,
+  loading,
+  refetch,
+  onQuickLog,
+}: TodaysMedicationsCardProps) {
   const surface = useThemeColor({}, 'surface');
   const border = useThemeColor({}, 'border');
   const muted = useThemeColor({}, 'muted');
@@ -86,7 +117,14 @@ export function TodaysMedicationsCard({ items, loading, refetch }: TodaysMedicat
         {loading ? (
           <ActivityIndicator style={styles.loading} />
         ) : (
-          dueItems.map((item, i) => <MedicationRow key={item.id} item={item} showDivider={i > 0} />)
+          dueItems.map((item, i) => (
+            <MedicationRow
+              key={item.id}
+              item={item}
+              showDivider={i > 0}
+              onPress={onQuickLog ? () => onQuickLog(item) : undefined}
+            />
+          ))
         )}
       </View>
     </View>
@@ -150,5 +188,8 @@ const styles = StyleSheet.create({
   statusLabel: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  dim: {
+    opacity: 0.6,
   },
 });

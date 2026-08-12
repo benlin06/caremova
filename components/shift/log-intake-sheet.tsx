@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { PillSelect } from '@/components/ui/pill-select';
@@ -10,10 +10,16 @@ type IntakeAmount = 'all' | 'most' | 'some' | 'none';
 
 type LogIntakeSheetProps = {
   visible: boolean;
+  // Previously logged items for this patient, newest-used first. Same idea
+  // as the Log Activity name chips: built from what this household actually
+  // eats and drinks rather than a curated list, so it's useful on day two
+  // and empty (harmlessly) on day one.
+  itemSuggestions: string[];
   onClose: () => void;
   onConfirm: (
     type: IntakeType,
     amount: IntakeAmount,
+    item?: string,
     notes?: string
   ) => Promise<{ error: string | null }>;
 };
@@ -30,9 +36,23 @@ const AMOUNT_OPTIONS: { value: IntakeAmount; label: string }[] = [
   { value: 'none', label: 'None' },
 ];
 
-export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetProps) {
+// Offered before this patient has any history to draw on, and split by type
+// so picking Fluid doesn't suggest Toast. Tapping one only fills the field —
+// anything else can still be typed straight in.
+const STARTER_ITEMS: Record<IntakeType, string[]> = {
+  food: ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Soup', 'Toast'],
+  fluid: ['Water', 'Tea', 'Coffee', 'Juice', 'Milk', 'Squash'],
+};
+
+export function LogIntakeSheet({
+  visible,
+  itemSuggestions,
+  onClose,
+  onConfirm,
+}: LogIntakeSheetProps) {
   const [type, setType] = useState<IntakeType | null>(null);
   const [amount, setAmount] = useState<IntakeAmount | null>(null);
+  const [item, setItem] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -48,16 +68,38 @@ export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetPr
     if (visible) {
       setType(null);
       setAmount(null);
+      setItem('');
       setNotes('');
       setErrorMessage(null);
     }
   }, [visible]);
 
+  const trimmedItem = item.trim();
+
+  // The patient's own history first, topped up with the starters for
+  // whichever type is selected — deduped case-insensitively so "water" and
+  // "Water" don't both take a chip, the way the activity chips do it.
+  const chips: string[] = [];
+  const seen = new Set<string>();
+  for (const suggestion of [...itemSuggestions, ...(type ? STARTER_ITEMS[type] : [])]) {
+    const key = suggestion.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    chips.push(suggestion.trim());
+    if (chips.length === 8) break;
+  }
+
   const handleConfirm = async () => {
     if (!type || !amount) return;
+    Keyboard.dismiss();
     setSubmitting(true);
     setErrorMessage(null);
-    const { error } = await onConfirm(type, amount, notes.trim() || undefined);
+    const { error } = await onConfirm(
+      type,
+      amount,
+      trimmedItem || undefined,
+      notes.trim() || undefined
+    );
     setSubmitting(false);
     if (error) {
       setErrorMessage(error);
@@ -74,6 +116,51 @@ export function LogIntakeSheet({ visible, onClose, onConfirm }: LogIntakeSheetPr
         <View style={styles.section}>
           <Text style={[styles.label, { color: muted }]}>Type</Text>
           <PillSelect options={TYPE_OPTIONS} value={type} onChange={setType} disabled={submitting} />
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.label, { color: muted }]}>
+            {type === 'fluid' ? 'Drink' : type === 'food' ? 'Food' : 'What'}{' '}
+            <Text style={styles.optional}>(optional)</Text>
+          </Text>
+          {chips.length > 0 && (
+            <View style={styles.chipRow}>
+              {chips.map((suggestion) => {
+                const active = trimmedItem.toLowerCase() === suggestion.toLowerCase();
+                return (
+                  <Pressable
+                    key={suggestion}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setItem(active ? '' : suggestion);
+                    }}
+                    disabled={submitting}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      {
+                        backgroundColor: active ? accent : surface,
+                        borderColor: active ? accent : border,
+                      },
+                      (pressed || submitting) && styles.dim,
+                    ]}>
+                    <Text style={[styles.chipText, { color: active ? '#fff' : text }]}>
+                      {suggestion}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          <TextInput
+            style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
+            placeholder={type === 'fluid' ? 'e.g. Water, Tea' : 'e.g. Soup, Toast'}
+            placeholderTextColor={muted}
+            value={item}
+            onChangeText={setItem}
+            editable={!submitting}
+          />
         </View>
 
         <View style={styles.section}>
@@ -133,6 +220,24 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
+  },
+  optional: {
+    fontWeight: '400',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  chipText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
