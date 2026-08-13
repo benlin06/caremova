@@ -30,6 +30,43 @@ const ENTRY_ICON: Record<ShiftEntry['kind'], IconSymbolName> = {
   flag: 'flag.fill',
 };
 
+const CATEGORY_LABEL: Record<ShiftEntry['kind'], string> = {
+  medication: 'Medications',
+  intake: 'Food & fluid',
+  checkIn: 'Check-ins',
+  sleep: 'Sleep',
+  activity: 'Activities',
+  flag: 'Flags',
+};
+
+// A fixed order (rather than "most recent category first") so the collapsed
+// card doesn't reshuffle every time something new is logged — the same
+// reason the category set itself is fixed rather than derived.
+const CATEGORY_ORDER: ShiftEntry['kind'][] = [
+  'medication',
+  'intake',
+  'checkIn',
+  'sleep',
+  'activity',
+  'flag',
+];
+
+type CategorySummary = { kind: ShiftEntry['kind']; count: number; latestAt: string };
+
+// One line per category with at least one entry this shift — "Medications ·
+// 3 · 12m ago" — rather than the itemised paragraph buildShiftSummary
+// produces (that text is still what the actual handoff note gets, via
+// draftHandoffSummary in use-shift-screen.ts; this is only what the card
+// shows before anyone taps to expand it).
+function summarizeByCategory(entries: ShiftEntry[]): CategorySummary[] {
+  return CATEGORY_ORDER.flatMap((kind) => {
+    const matching = entries.filter((entry) => entry.kind === kind);
+    if (matching.length === 0) return [];
+    const latestAt = matching.reduce((latest, entry) => (entry.at > latest ? entry.at : latest), matching[0].at);
+    return [{ kind, count: matching.length, latestAt }];
+  });
+}
+
 export function HandoffNoteCard({ note, shiftSummary, shiftEntries }: HandoffNoteCardProps) {
   const [expanded, setExpanded] = useState(false);
   const surface = useThemeColor({}, 'surface');
@@ -42,6 +79,7 @@ export function HandoffNoteCard({ note, shiftSummary, shiftEntries }: HandoffNot
   // Nothing logged yet means there is nothing to expand into — the card
   // still says so, it just isn't pretending to be a button.
   const canExpand = shiftSummary != null && shiftEntries.length > 0;
+  const categories = summarizeByCategory(shiftEntries);
 
   return (
     <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
@@ -91,6 +129,24 @@ export function HandoffNoteCard({ note, shiftSummary, shiftEntries }: HandoffNot
                       <Text style={[styles.entryDetail, { color: muted }]}>{entry.detail}</Text>
                     )}
                   </View>
+                </View>
+              ))}
+            </View>
+          ) : categories.length > 0 ? (
+            <View style={styles.categoryLines}>
+              {categories.map((category) => (
+                <View key={category.kind} style={styles.categoryRow}>
+                  <IconSymbol
+                    name={ENTRY_ICON[category.kind]}
+                    size={13}
+                    color={category.kind === 'flag' ? danger : muted}
+                  />
+                  <Text style={[styles.categoryText, { color: text }]}>
+                    {CATEGORY_LABEL[category.kind]} · {category.count}
+                  </Text>
+                  <Text style={[styles.categoryTime, { color: muted }]}>
+                    {formatRelativeShort(category.latestAt)}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -160,6 +216,23 @@ const styles = StyleSheet.create({
   summary: {
     fontSize: 16,
     lineHeight: 22,
+  },
+  categoryLines: {
+    gap: 4,
+    marginTop: 2,
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  categoryText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  categoryTime: {
+    fontSize: 12,
   },
   entries: {
     gap: 10,

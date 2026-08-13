@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -77,23 +78,28 @@ export function ReportScreen() {
   const [reportLoading, setReportLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'share' | 'print' | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Guards against an in-flight request landing after a newer one — needed
+  // now that these run from three places (mount, tab focus, pull-to-refresh)
+  // instead of just the one effect they used to live in.
+  const shiftsRequestId = useRef(0);
+  const refetchShifts = useCallback(async () => {
+    const requestId = ++shiftsRequestId.current;
+    setShiftsLoading(true);
+    const result = await fetchReportableShifts(patient.id);
+    if (requestId !== shiftsRequestId.current) return;
+    setShifts(result.shifts);
+    // The newest shift is what someone opening this screen almost always
+    // wants — the one they just finished, or the one they're on.
+    setSelectedShiftId((prev) => prev ?? result.shifts[0]?.id ?? null);
+    if (result.error) setError(result.error);
+    setShiftsLoading(false);
+  }, [patient.id]);
 
   useEffect(() => {
-    let cancelled = false;
-    setShiftsLoading(true);
-    fetchReportableShifts(patient.id).then((result) => {
-      if (cancelled) return;
-      setShifts(result.shifts);
-      // The newest shift is what someone opening this screen almost always
-      // wants — the one they just finished, or the one they're on.
-      setSelectedShiftId((prev) => prev ?? result.shifts[0]?.id ?? null);
-      if (result.error) setError(result.error);
-      setShiftsLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [patient.id]);
+    refetchShifts();
+  }, [refetchShifts]);
 
   const target = useMemo(() => {
     if (kind === 'shift') {
@@ -102,23 +108,41 @@ export function ReportScreen() {
     return { kind: 'day', dayIso: day.toISOString() } as const;
   }, [kind, selectedShiftId, day]);
 
-  useEffect(() => {
+  const reportRequestId = useRef(0);
+  const refetchReport = useCallback(async () => {
     if (!target) {
       setReport(null);
       return;
     }
-    let cancelled = false;
+    const requestId = ++reportRequestId.current;
     setReportLoading(true);
-    fetchCareReport(patient, target, user.name || 'A care team member').then((result) => {
-      if (cancelled) return;
-      setReport(result.report);
-      setError(result.error);
-      setReportLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
+    const result = await fetchCareReport(patient, target, user.name || 'A care team member');
+    if (requestId !== reportRequestId.current) return;
+    setReport(result.report);
+    setError(result.error);
+    setReportLoading(false);
   }, [patient, target, user.name]);
+
+  useEffect(() => {
+    refetchReport();
+  }, [refetchReport]);
+
+  // The Reports tab stays mounted when navigating away, so without this a
+  // shift ended (or anything else logged) on the Shift tab a moment ago
+  // would still show its pre-change state — "in progress", missing the
+  // last few entries — right after switching back here.
+  useFocusEffect(
+    useCallback(() => {
+      refetchShifts();
+      refetchReport();
+    }, [refetchShifts, refetchReport])
+  );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([refetchShifts(), refetchReport()]);
+    setRefreshing(false);
+  }, [refetchShifts, refetchReport]);
 
   const totals = report ? reportTotals(report) : null;
 
@@ -159,7 +183,10 @@ export function ReportScreen() {
           styles.content,
           contentWidthStyle,
           { paddingBottom: insets.bottom + 32 },
-        ]}>
+        ]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={accent} />
+        }>
         <Text style={[styles.intro, { color: muted }]}>
           A printable summary of {patient.name}&apos;s care — one shift, or a whole day — to send to
           family who don&apos;t use the app or take to an appointment.

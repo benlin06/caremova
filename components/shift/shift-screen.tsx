@@ -1,7 +1,7 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActiveActivitiesCard } from '@/components/shift/active-activities-card';
@@ -28,6 +28,7 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { useTodaysMedications } from '@/hooks/use-todays-medications';
 import { formatDuration, formatRelativeShort } from '@/lib/format-time';
+import type { DoseSlot } from '@/lib/medication-schedule';
 import { usePatientContext } from '@/lib/patient-context';
 import { roleLogsDirectly, roleWorksShifts } from '@/lib/roles';
 import { useResponsiveLayout } from '@/lib/responsive';
@@ -49,8 +50,8 @@ export function ShiftScreen() {
   const [medicationSheetVisible, setMedicationSheetVisible] = useState(false);
   // Non-null when the sheet was opened from a row in Today's Medications
   // rather than from the Log Medication tile — see LogMedicationSheet's
-  // focusMedicationId.
-  const [focusMedicationId, setFocusMedicationId] = useState<string | null>(null);
+  // focusDoseId.
+  const [focusDoseId, setFocusDoseId] = useState<string | null>(null);
 
   const {
     loading: dataLoading,
@@ -134,13 +135,31 @@ export function ShiftScreen() {
     }, [refreshAll, refetchActivityNames, refetchIntakeItems, refetchFlagPresets, refetchCoverage])
   );
 
+  // Explicit pull-to-refresh alongside the on-focus refetch above — for
+  // forcing a reload without leaving and returning to this tab (the
+  // shortest path once a shift's already the one you're looking at).
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([
+      refreshAll(),
+      refetchActivityNames(),
+      refetchIntakeItems(),
+      refetchFlagPresets(),
+      refetchCoverage(),
+      medications.refetch(),
+    ]);
+    setRefreshing(false);
+  }, [refreshAll, refetchActivityNames, refetchIntakeItems, refetchFlagPresets, refetchCoverage, medications]);
+
   const logMedication = async (
     medicationId: string,
+    slot: DoseSlot,
     status: MedicationLogStatus,
     administeredBy: string,
     notes?: string
   ) => {
-    const result = await medications.logMedication(medicationId, status, administeredBy, notes);
+    const result = await medications.logMedication(medicationId, slot, status, administeredBy, notes);
     if (!result.error) refreshShiftActivity();
     return result;
   };
@@ -170,7 +189,10 @@ export function ShiftScreen() {
           splitContentWidthStyle,
           { paddingBottom: insets.bottom + 32 },
         ]}
-        keyboardShouldPersistTaps="handled">
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={accent} />
+        }>
         <PatientHeader patient={patient} onPress={() => router.push('/patient')} />
 
         {/* On a desktop-width window the screen splits: what's going on with
@@ -203,8 +225,8 @@ export function ShiftScreen() {
               refetch={medications.refetch}
               onQuickLog={
                 canLogNow
-                  ? (medication) => {
-                      setFocusMedicationId(medication.id);
+                  ? (dose) => {
+                      setFocusDoseId(dose.id);
                       setMedicationSheetVisible(true);
                     }
                   : undefined
@@ -254,7 +276,7 @@ export function ShiftScreen() {
                 setActivitySheetVisible(true);
               }}
               onLogMedication={() => {
-                setFocusMedicationId(null);
+                setFocusDoseId(null);
                 setMedicationSheetVisible(true);
               }}
             />
@@ -288,7 +310,7 @@ export function ShiftScreen() {
           userId={user.id}
           items={medications.items}
           loading={medications.loading}
-          focusMedicationId={focusMedicationId}
+          focusDoseId={focusDoseId}
           refetch={medications.refetch}
           logMedication={logMedication}
           onClose={() => setMedicationSheetVisible(false)}

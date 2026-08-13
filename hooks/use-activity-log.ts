@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { formatDuration } from '@/lib/format-time';
+import { timeOfDay } from '@/lib/medication-schedule';
 import { supabase } from '@/lib/supabase';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import type { Severity } from '@/hooks/use-shift-screen';
@@ -28,6 +29,12 @@ export type ActivityLogEntry = {
   // status correction (given/missed/refused) independent of the
   // already-editable timestamp.
   medicationStatus?: MedicationLogStatus;
+  // Also medication-only: which medication and dose slot this log belongs
+  // to, so the detail sheet can warn when a status edit would conflict with
+  // another log for the same medication's same slot on the same day (see
+  // findScheduleConflict in log-entry-detail-sheet.tsx).
+  medicationId?: string;
+  scheduledTime?: string | null;
   // The raw free-text field backing this entry (medication_log.notes /
   // intake_log.detail / issue_flag.description), independent of `subtitle`
   // above — subtitle sometimes composes notes with other fields (e.g.
@@ -62,6 +69,49 @@ const NOTES_COLUMN_BY_KIND: Record<ActivityLogKind, string> = {
 };
 
 const UNDO_GRACE_PERIOD_MS = 5000;
+
+function sameLocalDay(a: string, b: string): boolean {
+  const da = new Date(a);
+  const db = new Date(b);
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
+
+function doseSlotKey(entry: ActivityLogEntry): string {
+  return entry.scheduledTime ? timeOfDay(entry.scheduledTime) : 'anytime';
+}
+
+// Finds another medication log entry for the same medication, the same dose
+// slot, and the same calendar day as `entry` whose status would conflict
+// with `newStatus` — e.g. editing this entry to Missed while another entry
+// for the same dose already says Given. This is the "doesn't match the
+// expected schedule" case LogEntryDetailSheet warns about before saving a
+// status correction (a warning, not a block — see its handleSave). Slot
+// matching is by scheduled_time's local time-of-day (or 'anytime' when
+// unset), so only doses actually meant to be the same one are compared.
+export function findScheduleConflict(
+  entries: ActivityLogEntry[],
+  entry: ActivityLogEntry,
+  newStatus: MedicationLogStatus
+): ActivityLogEntry | null {
+  if (entry.kind !== 'medication' || !entry.medicationId) return null;
+  const slot = doseSlotKey(entry);
+  return (
+    entries.find(
+      (other) =>
+        other.kind === 'medication' &&
+        other.rawId !== entry.rawId &&
+        other.medicationId === entry.medicationId &&
+        other.medicationStatus &&
+        other.medicationStatus !== newStatus &&
+        doseSlotKey(other) === slot &&
+        sameLocalDay(other.timestamp, entry.timestamp)
+    ) ?? null
+  );
+}
 
 const MEDICATION_STATUS_LABEL: Record<MedicationLogStatus, string> = {
   given: 'Given',
@@ -112,7 +162,7 @@ export function useActivityLog(patientId: string | null) {
       supabase
         .from('medication_log')
         .select(
-          'id, status, administered_time, notes, medication:medication_id(name, dosage), administered_by:administered_by(name)'
+          'id, medication_id, status, administered_time, scheduled_time, notes, medication:medication_id(name, dosage), administered_by:administered_by(name)'
         )
         .eq('patient_id', patientId)
         .order('administered_time', { ascending: false }),
@@ -157,6 +207,8 @@ export function useActivityLog(patientId: string | null) {
         subtitle: [medication?.dosage, row.notes].filter(Boolean).join(' · ') || null,
         actorName: actorName(row.administered_by),
         medicationStatus: row.status as MedicationLogStatus,
+        medicationId: row.medication_id as string,
+        scheduledTime: row.scheduled_time as string | null,
         notes: row.notes ?? null,
       };
     });

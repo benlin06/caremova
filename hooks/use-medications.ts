@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import {
   buildSchedule,
+  effectiveSchedule,
   type MedicationFrequency,
   type MedicationSchedule,
 } from '@/lib/medication-schedule';
@@ -13,16 +14,22 @@ export type Medication = {
   id: string;
   name: string;
   dosage: string | null;
-  scheduleText: string | null;
+  // The original free-text schedule description, for medications carried
+  // over from before dose times existed — shown as a hint when
+  // needsTimeReview is set, otherwise unused. Never written by this app;
+  // see lib/medication-schedule.ts's module doc.
+  legacyScheduleNote: string | null;
   frequency: MedicationFrequency;
   days: number[];
   times: string[];
+  // True when `times` is a fallback guess rather than something a person
+  // actually entered — see effectiveSchedule().
+  needsTimeReview: boolean;
 };
 
 export type MedicationFields = {
   name: string;
   dosage: string | null;
-  scheduleText: string | null;
   frequency: MedicationFrequency;
   days: number[];
   times: string[];
@@ -36,14 +43,16 @@ type MedicationRow = {
 };
 
 function toMedication(row: MedicationRow): Medication {
+  const { times, needsTimeReview } = effectiveSchedule(row.schedule);
   return {
     id: row.id,
     name: row.name,
     dosage: row.dosage,
-    scheduleText: row.schedule?.text ?? null,
+    legacyScheduleNote: row.schedule?.text ?? null,
     frequency: row.schedule?.frequency ?? 'daily',
     days: row.schedule?.days ?? [],
-    times: row.schedule?.times ?? [],
+    times,
+    needsTimeReview,
   };
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LogEntryDetailSheet } from '@/components/logs/log-entry-detail-sheet';
@@ -99,6 +99,7 @@ export function PatientProfileScreen() {
   const {
     medications,
     loading: medsLoading,
+    refetch: refetchMedications,
     addMedication,
     updateMedication,
     deleteMedication,
@@ -117,11 +118,17 @@ export function PatientProfileScreen() {
   const {
     presets: flagPresets,
     loading: presetsLoading,
+    refetch: refetchFlagPresets,
     addPreset,
     updatePreset,
     deletePreset,
   } = useFlagPresets(patient.id);
-  const { invites, sendInvite, cancelInvite } = useInvites(patient.id, canInvite ? user.id : null);
+  const {
+    invites,
+    refetch: refetchInvites,
+    sendInvite,
+    cancelInvite,
+  } = useInvites(patient.id, canInvite ? user.id : null);
   const {
     documents,
     loading: documentsLoading,
@@ -156,6 +163,32 @@ export function PatientProfileScreen() {
       refetchDocuments();
     }, [refetchLogs, refetchTeam, refetchDocuments])
   );
+
+  // Explicit pull-to-refresh, covering everything on the screen rather than
+  // just the on-focus subset above — the shortest path to a forced reload
+  // without leaving and returning to this tab.
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([
+      refetchLogs(),
+      refetchTeam(),
+      refetchDocuments(),
+      refetchMedications(),
+      refetchMyRole(),
+      refetchFlagPresets(),
+      refetchInvites(),
+    ]);
+    setRefreshing(false);
+  }, [
+    refetchLogs,
+    refetchTeam,
+    refetchDocuments,
+    refetchMedications,
+    refetchMyRole,
+    refetchFlagPresets,
+    refetchInvites,
+  ]);
   const { message, action, showToast } = useToast();
   const [addVisible, setAddVisible] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
@@ -291,7 +324,10 @@ export function PatientProfileScreen() {
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
       <ScrollView
         contentContainerStyle={[styles.content, contentWidthStyle, { paddingBottom: insets.bottom + 32 }]}
-        keyboardShouldPersistTaps="handled">
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={accent} />
+        }>
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <View style={styles.headerIdentity}>
@@ -780,6 +816,7 @@ export function PatientProfileScreen() {
       <LogEntryDetailSheet
         visible={!!selectedEntry}
         entry={selectedEntry}
+        entries={logEntries}
         onClose={() => setSelectedEntry(null)}
         onSave={async (entry, changes) => {
           const result = await updateEntry(entry, changes);

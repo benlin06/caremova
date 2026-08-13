@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { isDueOn, parseTime, type MedicationSchedule } from '@/lib/medication-schedule';
+import { effectiveSchedule, isDueOn, parseTime, type MedicationSchedule } from '@/lib/medication-schedule';
 import {
   clearMedicationReminders,
   clearShiftAlert,
@@ -132,7 +132,7 @@ export function useNotificationSync({
             dosage: (row.dosage ?? null) as string | null,
             frequency: schedule?.frequency ?? 'daily',
             days: schedule?.days ?? [],
-            times: schedule?.times ?? [],
+            times: effectiveSchedule(schedule).times,
           };
         })
         .filter((med) => med.times.length > 0);

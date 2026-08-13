@@ -6,7 +6,7 @@ import { PillSelect } from '@/components/ui/pill-select';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 type IntakeType = 'food' | 'fluid';
-type IntakeAmount = 'all' | 'most' | 'some' | 'none';
+type IntakeAmount = 'all' | 'most' | 'some' | 'none' | 'few_sips' | 'partial_cup' | 'full_cup' | 'multiple_cups';
 
 type LogIntakeSheetProps = {
   visible: boolean;
@@ -29,11 +29,21 @@ const TYPE_OPTIONS: { value: IntakeType; label: string }[] = [
   { value: 'fluid', label: 'Fluid' },
 ];
 
-const AMOUNT_OPTIONS: { value: IntakeAmount; label: string }[] = [
+const FOOD_AMOUNT_OPTIONS: { value: IntakeAmount; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'most', label: 'Most' },
   { value: 'some', label: 'Some' },
   { value: 'none', label: 'None' },
+];
+
+// A fraction of an unspecified serving doesn't say much for a drink — a cup
+// count is what's actually worth recording, from a token amount up through
+// "kept refilling it".
+const FLUID_AMOUNT_OPTIONS: { value: IntakeAmount; label: string }[] = [
+  { value: 'few_sips', label: 'A few sips' },
+  { value: 'partial_cup', label: 'Partial cup' },
+  { value: 'full_cup', label: 'Full cup' },
+  { value: 'multiple_cups', label: 'Multiple cups' },
 ];
 
 // Offered before this patient has any history to draw on, and split by type
@@ -115,7 +125,17 @@ export function LogIntakeSheet({
 
         <View style={styles.section}>
           <Text style={[styles.label, { color: muted }]}>Type</Text>
-          <PillSelect options={TYPE_OPTIONS} value={type} onChange={setType} disabled={submitting} />
+          <PillSelect
+            options={TYPE_OPTIONS}
+            value={type}
+            onChange={(value) => {
+              // Food and fluid use different amount scales — a prior
+              // selection from one doesn't mean anything on the other.
+              setType(value);
+              setAmount(null);
+            }}
+            disabled={submitting}
+          />
         </View>
 
         <View style={styles.section}>
@@ -166,7 +186,7 @@ export function LogIntakeSheet({
         <View style={styles.section}>
           <Text style={[styles.label, { color: muted }]}>Amount</Text>
           <PillSelect
-            options={AMOUNT_OPTIONS}
+            options={type === 'fluid' ? FLUID_AMOUNT_OPTIONS : FOOD_AMOUNT_OPTIONS}
             value={amount}
             onChange={setAmount}
             disabled={submitting}

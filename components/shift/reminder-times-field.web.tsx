@@ -30,9 +30,10 @@ export function ReminderTimesField({ times, onChange, disabled }: ReminderTimesF
 
   return (
     <View style={styles.wrap}>
-      <Text style={[styles.label, { color: muted }]}>Reminder times</Text>
+      <Text style={[styles.label, { color: muted }]}>Dose times</Text>
       <Text style={[styles.hint, { color: muted }]}>
-        Optional — a reminder fires at each time on the days this med is due.
+        When each dose is due on the days this medication is scheduled — leave blank if it
+        doesn&apos;t have a fixed time. A reminder fires at each one.
       </Text>
       {times.length > 0 && (
         <View style={styles.chips}>

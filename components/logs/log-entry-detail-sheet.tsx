@@ -4,10 +4,11 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { PillSelect } from '@/components/ui/pill-select';
-import type { ActivityLogEntry } from '@/hooks/use-activity-log';
+import { findScheduleConflict, type ActivityLogEntry } from '@/hooks/use-activity-log';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
 import { useThemeColor } from '@/hooks/use-theme-color';
-import { formatAbsolute } from '@/lib/format-time';
+import { MEDICATION_STATUS_LABEL } from '@/lib/care-report';
+import { formatAbsolute, formatClock } from '@/lib/format-time';
 
 const STATUS_OPTIONS: { value: MedicationLogStatus; label: string }[] = [
   { value: 'given', label: 'Given' },
@@ -20,6 +21,9 @@ type EntryChanges = { timestamp?: string; status?: MedicationLogStatus; notes?: 
 type LogEntryDetailSheetProps = {
   visible: boolean;
   entry: ActivityLogEntry | null;
+  // The full activity log, used only to check a status edit against sibling
+  // entries for the same medication/dose/day — see findScheduleConflict.
+  entries: ActivityLogEntry[];
   onClose: () => void;
   onSave: (entry: ActivityLogEntry, changes: EntryChanges) => Promise<{ error: string | null }>;
   onDelete: (entry: ActivityLogEntry) => void;
@@ -28,6 +32,7 @@ type LogEntryDetailSheetProps = {
 export function LogEntryDetailSheet({
   visible,
   entry,
+  entries,
   onClose,
   onSave,
   onDelete,
@@ -43,12 +48,17 @@ export function LogEntryDetailSheet({
   const [editedNotes, setEditedNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Set when a status edit conflicts with another entry for the same
+  // medication/dose/day (see findScheduleConflict) — a warning, not a
+  // block, so the first Save press shows it and a second one goes through.
+  const [scheduleWarning, setScheduleWarning] = useState<string | null>(null);
 
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'muted');
   const border = useThemeColor({}, 'border');
   const accent = useThemeColor({}, 'accent');
   const danger = useThemeColor({}, 'danger');
+  const warning = useThemeColor({}, 'warning');
 
   useEffect(() => {
     if (visible && entry) {
@@ -58,10 +68,17 @@ export function LogEntryDetailSheet({
       setEditedNotes(entry.notes ?? '');
       setSaving(false);
       setErrorMessage(null);
+      setScheduleWarning(null);
       setConfirmVisible(false);
       setDeleting(false);
     }
   }, [visible, entry]);
+
+  // A status pick that no longer conflicts (or a fresh one that hasn't been
+  // checked yet) shouldn't still show a warning meant for a different pick.
+  useEffect(() => {
+    setScheduleWarning(null);
+  }, [editedStatus]);
 
   if (!displayEntry) return null;
   const detailEntry = displayEntry;
@@ -74,8 +91,23 @@ export function LogEntryDetailSheet({
 
   // Single Save action for the whole sheet — commits whichever of
   // timestamp/status/notes were actually touched, regardless of which
-  // section they live in, instead of each section having its own Save.
+  // section they live in, instead of each section having its own Save. A
+  // status edit that conflicts with a sibling entry for the same dose stops
+  // here the first time and shows why (scheduleWarning); pressing Save
+  // again with the warning already showing goes through regardless.
   const handleSave = async () => {
+    if (statusDirty && editedStatus && !scheduleWarning) {
+      const conflict = findScheduleConflict(entries, detailEntry, editedStatus);
+      if (conflict) {
+        const slotLabel = detailEntry.scheduledTime ? ` at ${formatClock(detailEntry.scheduledTime)}` : '';
+        setScheduleWarning(
+          `Another entry for this dose${slotLabel} is already logged as ${
+            MEDICATION_STATUS_LABEL[conflict.medicationStatus!]
+          }. Save as ${MEDICATION_STATUS_LABEL[editedStatus]} anyway?`
+        );
+        return;
+      }
+    }
     setSaving(true);
     setErrorMessage(null);
     const changes: EntryChanges = {};
@@ -171,6 +203,9 @@ export function LogEntryDetailSheet({
           )}
 
           <View style={[styles.section, { borderTopColor: border }]}>
+            {scheduleWarning && (
+              <Text style={[styles.scheduleWarning, { color: warning }]}>{scheduleWarning}</Text>
+            )}
             {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
             <Pressable
               onPress={handleSave}
@@ -180,7 +215,11 @@ export function LogEntryDetailSheet({
                 { backgroundColor: accent },
                 (pressed || saving || !anyDirty) && styles.dim,
               ]}>
-              {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveButtonText}>Save</Text>}
+              {saving ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.saveButtonText}>{scheduleWarning ? 'Save Anyway' : 'Save'}</Text>
+              )}
             </Pressable>
             <Pressable
               onPress={() => setConfirmVisible(true)}
@@ -241,6 +280,10 @@ const styles = StyleSheet.create({
   },
   error: {
     fontSize: 14,
+  },
+  scheduleWarning: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   saveButton: {
     borderRadius: 12,

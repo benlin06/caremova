@@ -27,7 +27,6 @@ export function EditMedicationSheet({
 }: EditMedicationSheetProps) {
   const [name, setName] = useState('');
   const [dosage, setDosage] = useState('');
-  const [schedule, setSchedule] = useState('');
   const [frequency, setFrequency] = useState<MedicationFrequency>('daily');
   const [days, setDays] = useState<number[]>([]);
   const [times, setTimes] = useState<string[]>([]);
@@ -47,12 +46,12 @@ export function EditMedicationSheet({
   const surface = useThemeColor({}, 'surface');
   const accent = useThemeColor({}, 'accent');
   const danger = useThemeColor({}, 'danger');
+  const warning = useThemeColor({}, 'warning');
 
   useEffect(() => {
     if (visible && medication) {
       setName(medication.name);
       setDosage(medication.dosage ?? '');
-      setSchedule(medication.scheduleText ?? '');
       setFrequency(medication.frequency);
       setDays(medication.days);
       setTimes(medication.times);
@@ -126,7 +125,6 @@ export function EditMedicationSheet({
     const { error } = await onSave(medication.id, {
       name: trimmedName,
       dosage: dosage.trim() || null,
-      scheduleText: schedule.trim() || null,
       frequency,
       days,
       times,
@@ -167,14 +165,13 @@ export function EditMedicationSheet({
           onDaysChange={setDays}
           disabled={submitting}
         />
-        <TextInput
-          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="Time details (e.g. Twice daily, 8am/8pm)"
-          placeholderTextColor={muted}
-          value={schedule}
-          onChangeText={setSchedule}
-          editable={!submitting}
-        />
+        {medication.needsTimeReview && (
+          <Text style={[styles.reviewHint, { color: warning }]}>
+            {medication.legacyScheduleNote
+              ? `Carried over from “${medication.legacyScheduleNote}” — set the actual dose times below.`
+              : 'This medication has no specific dose times yet — set them below.'}
+          </Text>
+        )}
         <ReminderTimesField times={times} onChange={setTimes} disabled={submitting} />
 
         {errorMessage && <Text style={[styles.error, { color: danger }]}>{errorMessage}</Text>}
@@ -220,6 +217,11 @@ const styles = StyleSheet.create({
   },
   error: {
     fontSize: 14,
+  },
+  reviewHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: -4,
   },
   button: {
     borderRadius: 12,

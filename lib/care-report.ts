@@ -108,11 +108,20 @@ export const MEDICATION_STATUS_LABEL: Record<MedicationLogStatus, string> = {
   refused: 'Refused',
 };
 
+// Food's amount scale (all/most/some/none) and fluid's own (a few sips
+// through multiple cups — a cup count reads more usefully for drinking than
+// a fraction of an unspecified serving) share one lookup since both are
+// stored in intake_log.amount as plain text and rendered wherever an intake
+// entry is shown (this report, the Activity Log, "This shift so far").
 export const INTAKE_AMOUNT_LABEL: Record<string, string> = {
   all: 'All',
   most: 'Most',
   some: 'Some',
   none: 'None',
+  few_sips: 'A few sips',
+  partial_cup: 'Partial cup',
+  full_cup: 'Full cup',
+  multiple_cups: 'Multiple cups',
 };
 
 type NamedRow = { name: string } | { name: string }[] | null;

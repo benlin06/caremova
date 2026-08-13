@@ -175,11 +175,18 @@ function buildShiftEntries(activity: ShiftActivity): ShiftEntry[] {
   return entries.sort((a, b) => a.at.localeCompare(b.at));
 }
 
+// Lowercase on purpose (unlike lib/care-report.ts's own copy of this map) —
+// these feed mid-sentence into buildShiftSummary below ("Soup — most"),
+// where a capital would read oddly.
 const INTAKE_AMOUNT_LABEL: Record<string, string> = {
   all: 'all',
   most: 'most',
   some: 'some',
   none: 'none',
+  few_sips: 'a few sips',
+  partial_cup: 'a partial cup',
+  full_cup: 'a full cup',
+  multiple_cups: 'multiple cups',
 };
 
 // Shown on the live "This shift so far" card so a very long shift doesn't

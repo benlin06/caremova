@@ -7,6 +7,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import type { MedicationToday, MedicationTodayStatus } from '@/hooks/use-todays-medications';
 import { formatClock } from '@/lib/format-time';
+import { formatSlotLabel } from '@/lib/medication-schedule';
 
 const STATUS_LABEL: Record<MedicationTodayStatus, string> = {
   given: 'Given',
@@ -43,21 +44,35 @@ function MedicationRow({
   const border = useThemeColor({}, 'border');
   const color = useStatusColor(item.status);
 
+  // The time only earns a place in the row once it actually distinguishes
+  // one dose from another — a medication with a single unspecified slot
+  // still reads exactly as it did before this feature.
+  const showTime = item.multipleDosesToday && item.time !== null;
+
   return (
     <Pressable
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? `Log ${item.name}` : undefined}
+      accessibilityLabel={
+        onPress ? `Log ${item.name}${showTime ? ` — ${formatSlotLabel(item.time)}` : ''}` : undefined
+      }
       style={({ pressed }) => [
         styles.row,
         showDivider && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
         pressed && onPress && styles.dim,
       ]}>
       <View style={styles.rowLeft}>
-        <Text style={[styles.name, { color: text }]} numberOfLines={1}>
-          {item.name}
-        </Text>
+        <View style={styles.nameRow}>
+          <Text style={[styles.name, { color: text }]} numberOfLines={1}>
+            {item.name}
+          </Text>
+          {showTime && (
+            <Text style={[styles.doseTime, { color: muted }]} numberOfLines={1}>
+              {formatSlotLabel(item.time)}
+            </Text>
+          )}
+        </View>
         {item.dosage && (
           <Text style={[styles.dosage, { color: muted }]} numberOfLines={1}>
             {item.dosage}
@@ -80,9 +95,9 @@ type TodaysMedicationsCardProps = {
   items: MedicationToday[];
   loading: boolean;
   refetch: () => void;
-  // Opens Log Medication on that one medication. Omitted when logging isn't
+  // Opens Log Medication on that one dose. Omitted when logging isn't
   // available to this person right now, which is what makes the rows inert.
-  onQuickLog?: (medication: MedicationToday) => void;
+  onQuickLog?: (dose: MedicationToday) => void;
 };
 
 export function TodaysMedicationsCard({
@@ -161,9 +176,17 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: 1,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
   name: {
     fontSize: 15,
     fontWeight: '600',
+  },
+  doseTime: {
+    fontSize: 12,
   },
   dosage: {
     fontSize: 13,

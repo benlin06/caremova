@@ -1,7 +1,7 @@
 import type { IconSymbolName } from '@/components/ui/icon-symbol';
 import { parseConditions } from '@/lib/conditions';
 import { formatAbsolute, formatDob } from '@/lib/format-time';
-import { describeFrequency, type MedicationSchedule } from '@/lib/medication-schedule';
+import { describeFrequency, formatTimeLabel, type MedicationSchedule } from '@/lib/medication-schedule';
 import { SEVERITY_LABEL } from '@/lib/severity';
 import type { Severity } from '@/hooks/use-shift-screen';
 
@@ -193,7 +193,8 @@ function describeSchedule(schedule: MedicationSchedule | null): string {
   if (!schedule) return '—';
   const weekly = describeFrequency(schedule);
   const parts = [weekly ? (weekly === 'Weekly' ? 'Weekly' : `Weekly (${weekly})`) : 'Daily'];
-  if (schedule.times?.length) parts.push(schedule.times.join(', '));
+  if (schedule.times?.length) parts.push(schedule.times.map(formatTimeLabel).join(', '));
+  else if (schedule.needsTimeReview) parts.push('time needs review');
   if (schedule.text) parts.push(schedule.text);
   return parts.join(' · ');
 }

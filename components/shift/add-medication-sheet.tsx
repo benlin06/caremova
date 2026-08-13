@@ -17,7 +17,6 @@ type AddMedicationSheetProps = {
 export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationSheetProps) {
   const [name, setName] = useState('');
   const [dosage, setDosage] = useState('');
-  const [schedule, setSchedule] = useState('');
   const [frequency, setFrequency] = useState<MedicationFrequency>('daily');
   const [days, setDays] = useState<number[]>([]);
   const [times, setTimes] = useState<string[]>([]);
@@ -35,7 +34,6 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
     if (visible) {
       setName('');
       setDosage('');
-      setSchedule('');
       setFrequency('daily');
       setDays([]);
       setTimes([]);
@@ -58,7 +56,6 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
     const { error } = await onAdd({
       name: trimmedName,
       dosage: dosage.trim() || null,
-      scheduleText: schedule.trim() || null,
       frequency,
       days,
       times,
@@ -96,13 +93,6 @@ export function AddMedicationSheet({ visible, onClose, onAdd }: AddMedicationShe
           days={days}
           onDaysChange={setDays}
           disabled={submitting}
-        />
-        <TextInput
-          style={[styles.input, { color: text, borderColor: border, backgroundColor: surface }]}
-          placeholder="Time details (e.g. Twice daily, 8am/8pm)"
-          placeholderTextColor={muted}
-          value={schedule}
-          onChangeText={setSchedule}
         />
         <ReminderTimesField times={times} onChange={setTimes} disabled={submitting} />
 
