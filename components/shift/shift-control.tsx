@@ -35,6 +35,13 @@ type ShiftControlProps = {
   // control appears unless canStartShift also happens to be true (a claimed
   // slot).
   canLogWithoutShift: boolean;
+  // Whether my role currently has the can_log_care capability at all (see
+  // 20260813000000_patient_role_settings.sql) — checked again here, on top
+  // of canStartShift/canLogWithoutShift already folding it in, so the
+  // action tiles disappear immediately if it's revoked mid-shift instead of
+  // staying up (via myShift still being true) and failing at the RLS layer
+  // the next time one is tapped.
+  canLogCare: boolean;
   // The calendar slot I claimed that covers right now (or starts within the
   // hour), if any. See useShiftCoverage — a claimed slot and the shift it
   // stands for used to be two unconnected screens.
@@ -81,6 +88,7 @@ export function ShiftControl({
   otherActiveShifts,
   canStartShift,
   canLogWithoutShift,
+  canLogCare,
   scheduledSlot,
   onStartShift,
   intakeItemSuggestions,
@@ -170,8 +178,8 @@ export function ShiftControl({
 
   // Shown while a shift is running, and — for family — all the time. The two
   // cases write identical rows; the only difference is whether a shift is
-  // wrapped around them.
-  const showActions = !!myShift || canLogWithoutShift;
+  // wrapped around them. Gated on canLogCare too — see its prop comment.
+  const showActions = canLogCare && (!!myShift || canLogWithoutShift);
 
   const actionGrid = (
     /* Five actions, but they aren't five of a kind: four are "record

@@ -21,6 +21,7 @@ import { useActivityNames } from '@/hooks/use-activity-names';
 import { useFlagPresets } from '@/hooks/use-flag-presets';
 import { useIntakeItems } from '@/hooks/use-intake-items';
 import type { MedicationLogStatus } from '@/hooks/use-medications';
+import { useMyCapabilities } from '@/hooks/use-my-capabilities';
 import { useMyRole } from '@/hooks/use-my-role';
 import { useShiftCoverage } from '@/hooks/use-shift-coverage';
 import { useShiftScreen, type ActivitySession } from '@/hooks/use-shift-screen';
@@ -41,6 +42,11 @@ export function ShiftScreen() {
   const accent = useThemeColor({}, 'accent');
   const { user, patient } = usePatientContext();
   const { role: myRole, loading: myRoleLoading } = useMyRole(patient.id);
+  const {
+    capabilities,
+    loading: capabilitiesLoading,
+    refetch: refetchCapabilities,
+  } = useMyCapabilities(patient.id);
   const { isTwoColumn, splitContentWidthStyle } = useResponsiveLayout();
   const [shiftCorrectionVisible, setShiftCorrectionVisible] = useState(false);
   const [activitySheetVisible, setActivitySheetVisible] = useState(false);
@@ -116,10 +122,12 @@ export function ShiftScreen() {
   // slot that covers right now — the client half of
   // shift_insert_shift_workers. myCurrentSlot uses the same 60-minute lead as
   // has_claimed_slot_now, so the button and the policy agree on when a slot
-  // counts as current.
-  const canStartShift = roleWorksShifts(myRole) || !!myCurrentSlot;
+  // counts as current. can_log_care gates this too now (see
+  // 20260813000000_patient_role_settings.sql) — primary_caretaker's own
+  // capabilities.canLogCare is always true, so this is a no-op for them.
+  const canStartShift = (roleWorksShifts(myRole) || !!myCurrentSlot) && capabilities.canLogCare;
   // Family logs without any shift around it — the tiles are always there.
-  const canLogWithoutShift = roleLogsDirectly(myRole);
+  const canLogWithoutShift = roleLogsDirectly(myRole) && capabilities.canLogCare;
 
   // The Shift tab stays mounted when navigating away (same as
   // todays-medications-card.tsx / patient-profile-screen.tsx), so without
@@ -132,7 +140,20 @@ export function ShiftScreen() {
       refetchIntakeItems();
       refetchFlagPresets();
       refetchCoverage();
-    }, [refreshAll, refetchActivityNames, refetchIntakeItems, refetchFlagPresets, refetchCoverage])
+      // A primary_caretaker can change my can_log_care from the Permissions
+      // screen on another device while I'm mid-session — refetching on
+      // focus is what makes that revoke actually hide the action tiles here
+      // rather than waiting for a reload (the RLS side takes effect
+      // immediately regardless; this just keeps the UI honest about it).
+      refetchCapabilities();
+    }, [
+      refreshAll,
+      refetchActivityNames,
+      refetchIntakeItems,
+      refetchFlagPresets,
+      refetchCoverage,
+      refetchCapabilities,
+    ])
   );
 
   // Explicit pull-to-refresh alongside the on-focus refetch above — for
@@ -147,10 +168,19 @@ export function ShiftScreen() {
       refetchIntakeItems(),
       refetchFlagPresets(),
       refetchCoverage(),
+      refetchCapabilities(),
       medications.refetch(),
     ]);
     setRefreshing(false);
-  }, [refreshAll, refetchActivityNames, refetchIntakeItems, refetchFlagPresets, refetchCoverage, medications]);
+  }, [
+    refreshAll,
+    refetchActivityNames,
+    refetchIntakeItems,
+    refetchFlagPresets,
+    refetchCoverage,
+    refetchCapabilities,
+    medications,
+  ]);
 
   const logMedication = async (
     medicationId: string,
@@ -166,14 +196,19 @@ export function ShiftScreen() {
 
   // The same gate ShiftControl applies to its action tiles: on my own shift,
   // or a role that logs without one. Rows in Today's Medications are only
-  // tappable when it holds, and the sheet is only mounted then.
-  const canLogNow = isMyShift || canLogWithoutShift;
+  // tappable when it holds, and the sheet is only mounted then. Re-checking
+  // capabilities.canLogCare here too (not just inside canLogWithoutShift)
+  // covers the case where it's revoked mid-shift: isMyShift alone would
+  // otherwise keep the tiles up even though every insert they'd produce is
+  // now rejected by RLS — see the migration's can_log_care section.
+  const canLogNow = capabilities.canLogCare && (isMyShift || canLogWithoutShift);
 
-  // Waits on the role too, not just the data. Which controls belong on this
-  // screen is now a function of the role — Start Shift for the rota, the
-  // action tiles for family — so rendering before my_role() lands would show
-  // one shape and then swap it a moment later.
-  if (dataLoading || myRoleLoading) {
+  // Waits on the role and capabilities too, not just the data. Which
+  // controls belong on this screen is now a function of both — Start Shift
+  // for the rota, the action tiles for family — so rendering before
+  // my_role()/my_capabilities() land would show one shape and then swap it
+  // a moment later.
+  if (dataLoading || myRoleLoading || capabilitiesLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: background }]}>
         <ActivityIndicator />
@@ -210,7 +245,7 @@ export function ShiftScreen() {
               <FlagsList flags={openFlags} />
               <ActiveActivitiesCard
                 activities={activeActivities}
-                canEnd={isMyShift || canLogWithoutShift}
+                canEnd={canLogNow}
                 onEnd={(activity) => {
                   setEndingActivity(activity);
                   setActivitySheetVisible(true);
@@ -253,6 +288,7 @@ export function ShiftScreen() {
               otherActiveShifts={otherActiveShifts}
               canStartShift={canStartShift}
               canLogWithoutShift={canLogWithoutShift}
+              canLogCare={capabilities.canLogCare}
               scheduledSlot={myCurrentSlot}
               onStartShift={startShift}
               intakeItemSuggestions={intakeItems}

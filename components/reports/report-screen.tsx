@@ -9,6 +9,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { Toast } from '@/components/ui/toast';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useMyCapabilities } from '@/hooks/use-my-capabilities';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useToast } from '@/hooks/use-toast';
 import { addDays, formatDayLabel, isSameDay, startOfDay } from '@/lib/calendar';
@@ -38,11 +39,17 @@ import { getSeverityColor, SEVERITY_LABEL } from '@/lib/severity';
 // Turning what's in the app into something that can leave it: a shift or a
 // day, laid out as a report and handed to the OS to share, mail or print.
 //
-// Every care team member can run one, family included — the reason this
-// exists is the relative who doesn't use the app and the appointment on
-// Thursday, and both of those are usually the family's problem to solve.
-// Nothing here writes, so read access (which every active member has) is
-// exactly the right gate.
+// Every care team member can run one, family included, by default — the
+// reason this exists is the relative who doesn't use the app and the
+// appointment on Thursday, and both of those are usually the family's
+// problem to solve. A primary_caretaker can turn this off per role per
+// patient (can_export_reports, see
+// 20260813000000_patient_role_settings.sql), but only in the UI: nothing
+// this screen reads (medication_log, intake_log, issue_flag, handoff_note,
+// shift) has a dedicated RLS rule for "reading it to build a report" as
+// opposed to reading it for any other screen, so this capability is
+// enforced by this screen simply declining to render rather than by the
+// database refusing a query.
 
 const PREVIEW_FLAGS = 3;
 
@@ -67,6 +74,7 @@ export function ReportScreen() {
   const { user, patient } = usePatientContext();
   const { contentWidthStyle } = useResponsiveLayout();
   const { message, action, showToast } = useToast();
+  const { capabilities, loading: capabilitiesLoading } = useMyCapabilities(patient.id);
 
   const [kind, setKind] = useState<ReportKind>('shift');
   const [day, setDay] = useState(() => startOfDay(new Date()));
@@ -174,6 +182,27 @@ export function ReportScreen() {
         { label: 'Handoff notes', count: report.handoffNotes.length },
       ]
     : [];
+
+  if (capabilitiesLoading) {
+    return (
+      <View style={[styles.screen, styles.centered, { backgroundColor: background, paddingTop: insets.top }]}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  if (!capabilities.canExportReports) {
+    return (
+      <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
+        <ScreenHeader title="Reports" />
+        <View style={[styles.content, contentWidthStyle, styles.centered]}>
+          <Text style={[styles.emptyText, { color: muted }]}>
+            You don&apos;t have access to reports for {patient.name}.
+          </Text>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.screen, { backgroundColor: background, paddingTop: insets.top }]}>
@@ -405,6 +434,11 @@ export function ReportScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     paddingHorizontal: 20,

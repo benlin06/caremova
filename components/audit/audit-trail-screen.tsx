@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { PillSelect } from '@/components/ui/pill-select';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { useMyCapabilities } from '@/hooks/use-my-capabilities';
 import { useRecordEdits } from '@/hooks/use-record-edits';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { formatAbsolute, formatRelativeShort } from '@/lib/format-time';
@@ -22,10 +23,13 @@ import { useResponsiveLayout } from '@/lib/responsive';
 // corrected, a shift's end time fixed, a phone number updated, a log entry
 // deleted. One screen, in time order, with who did it.
 //
-// Read-only for everyone on the care team, family included (record_edit's
-// only policy is a select for active members). Being able to see that the
-// record hasn't quietly changed under you is the entire point, and that's
-// worth least to the people who can edit it.
+// Read-only, and — by default — visible to everyone on the care team,
+// family included. A primary_caretaker can turn this off per role per
+// patient (can_view_audit_trail, see 20260813000000_patient_role_settings.sql),
+// which record_edit's own select policy enforces: a role without it gets
+// zero rows back, not an error, so this screen checks the capability
+// directly rather than reading "no edits" off an empty result that could
+// just as easily mean "nothing's ever been corrected."
 
 const PAGE_SIZE = 25;
 
@@ -83,15 +87,23 @@ export function AuditTrailScreen() {
   const { patient } = usePatientContext();
   const { contentWidthStyle } = useResponsiveLayout();
   const { edits, names, loading, error, refetch } = useRecordEdits(patient.id);
+  const {
+    capabilities,
+    loading: capabilitiesLoading,
+    refetch: refetchCapabilities,
+  } = useMyCapabilities(patient.id);
   const [filter, setFilter] = useState<Filter>('all');
   const [expanded, setExpanded] = useState(false);
 
   // Corrections land here from every other tab, and this screen stays mounted
   // once visited — same reason the Patient tab refetches its log on focus.
+  // Capabilities are refetched too, since the primary_caretaker could have
+  // revoked this screen's access from elsewhere while it sat mounted.
   useFocusEffect(
     useCallback(() => {
       refetch();
-    }, [refetch])
+      refetchCapabilities();
+    }, [refetch, refetchCapabilities])
   );
 
   const filtered = useMemo(
@@ -124,8 +136,12 @@ export function AuditTrailScreen() {
           onChange={(value) => value && setFilter(value)}
         />
 
-        {loading ? (
+        {loading || capabilitiesLoading ? (
           <ActivityIndicator style={styles.loading} />
+        ) : !capabilities.canViewAuditTrail ? (
+          <Text style={[styles.emptyText, { color: muted }]}>
+            You don&apos;t have access to {patient.name}&apos;s edit history.
+          </Text>
         ) : error ? (
           <Text style={[styles.errorText, { color: danger }]}>{error}</Text>
         ) : filtered.length === 0 ? (

@@ -70,6 +70,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="invites" options={{ href: null }} />
         <Tabs.Screen name="reports" options={{ href: null }} />
         <Tabs.Screen name="audit" options={{ href: null }} />
+        <Tabs.Screen name="patient-permissions" options={{ href: null }} />
       </Tabs>
     </PatientProvider>
   );

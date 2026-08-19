@@ -24,6 +24,7 @@ import { useCareTeam, type CareTeamMember, type MembershipRole } from '@/hooks/u
 import { useFlagPresets, type FlagPreset } from '@/hooks/use-flag-presets';
 import { useInvites, type PendingInvite } from '@/hooks/use-invites';
 import { useMedications, type Medication } from '@/hooks/use-medications';
+import { useMyCapabilities } from '@/hooks/use-my-capabilities';
 import { useMyRole } from '@/hooks/use-my-role';
 import { usePatientDocuments, type PatientDocument } from '@/hooks/use-patient-documents';
 import { useThemeColor } from '@/hooks/use-theme-color';
@@ -113,6 +114,7 @@ export function PatientProfileScreen() {
     removeMember,
   } = useCareTeam(patient.id);
   const { role: myRole, loading: myRoleLoading, refetch: refetchMyRole } = useMyRole(patient.id);
+  const { capabilities, refetch: refetchCapabilities } = useMyCapabilities(patient.id);
   const canInvite = myRole === 'primary_caretaker' || myRole === 'family_admin';
   const isPrimary = myRole === 'primary_caretaker';
   const {
@@ -138,11 +140,14 @@ export function PatientProfileScreen() {
     deleteDocument,
     getDocumentUrl,
   } = usePatientDocuments(patient.id, user.id);
-  // Mirrors 20260811030000_patient_document.sql: the two caretaker roles put
-  // documents in, only the primary_caretaker takes them out, and everyone
-  // active — family included — can read them. RLS is what enforces that;
-  // this is only what decides which controls are worth rendering.
-  const canUploadDocuments = myRole === 'primary_caretaker' || myRole === 'caretaker';
+  // Mirrors patient_document_insert_caretakers/patient_document_select_members
+  // in 20260813000000_patient_role_settings.sql (which superseded the old
+  // hardcoded "caretaker + primary" rule from 20260811030000, now the
+  // *default* rather than a fixed law): a primary_caretaker can open either
+  // up per-role, per-patient. RLS is what enforces both; this is only what
+  // decides which controls are worth rendering.
+  const canUploadDocuments = capabilities.canUploadDocuments;
+  const canViewDocuments = capabilities.canViewDocuments;
   const {
     entries: logEntries,
     loading: logsLoading,
@@ -161,7 +166,12 @@ export function PatientProfileScreen() {
       refetchLogs();
       refetchTeam();
       refetchDocuments();
-    }, [refetchLogs, refetchTeam, refetchDocuments])
+      // A primary_caretaker can change what my role is allowed to do from
+      // the Permissions screen while I'm elsewhere in the app — refetching
+      // on focus is what makes a capability revoked mid-session actually
+      // take effect here rather than waiting for a reload.
+      refetchCapabilities();
+    }, [refetchLogs, refetchTeam, refetchDocuments, refetchCapabilities])
   );
 
   // Explicit pull-to-refresh, covering everything on the screen rather than
@@ -178,6 +188,7 @@ export function PatientProfileScreen() {
       refetchMyRole(),
       refetchFlagPresets(),
       refetchInvites(),
+      refetchCapabilities(),
     ]);
     setRefreshing(false);
   }, [
@@ -188,6 +199,7 @@ export function PatientProfileScreen() {
     refetchMyRole,
     refetchFlagPresets,
     refetchInvites,
+    refetchCapabilities,
   ]);
   const { message, action, showToast } = useToast();
   const [addVisible, setAddVisible] = useState(false);
@@ -409,87 +421,92 @@ export function PatientProfileScreen() {
         {/* The paperwork that arrives with a patient — discharge summaries,
             med lists, hospital printouts. Storage and retrieval only: nothing
             is read out of the file, so a scan is worth exactly as much here
-            as a native PDF. Everyone active can open them; see
-            canUploadDocuments for who can add and isPrimary for who can
-            remove. */}
-        <SectionCard
-          title="Documents"
-          headerRight={
-            canUploadDocuments ? (
-              <Pressable onPress={handleUploadDocument} disabled={documentUploading} hitSlop={8}>
-                <Text
-                  style={[
-                    styles.addLink,
-                    { color: accent },
-                    documentUploading && styles.rowPressed,
-                  ]}>
-                  {documentUploading ? 'Uploading…' : '+ Upload'}
-                </Text>
-              </Pressable>
-            ) : undefined
-          }>
-          {documentsLoading ? (
-            <ActivityIndicator />
-          ) : documents.length === 0 ? (
-            <Text style={[styles.bodyText, { color: muted }]}>
-              {canUploadDocuments
-                ? `No documents yet. Attach a discharge summary, med list or hospital printout — PDF or image, up to ${MAX_DOCUMENT_LABEL}.`
-                : 'No documents yet.'}
-            </Text>
-          ) : (
-            documents.map((doc, i) => {
-              const size = formatFileSize(doc.sizeBytes);
-              return (
-                <Pressable
-                  key={doc.id}
-                  onPress={() => handleOpenDocument(doc)}
-                  accessibilityLabel={`Open ${doc.name}`}
-                  style={({ pressed }) => [
-                    styles.row,
-                    i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
-                    pressed && styles.rowPressed,
-                  ]}>
-                  <View style={styles.documentIdentity}>
-                    <IconSymbol
-                      name={doc.mimeType?.startsWith('image/') ? 'photo.fill' : 'doc.fill'}
-                      size={20}
-                      color={muted}
-                    />
-                    <View style={styles.rowLeft}>
-                      <Text style={[styles.rowTitle, { color: text }]} numberOfLines={1}>
-                        {doc.name}
-                      </Text>
-                      <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>
-                        {formatDateStamp(doc.uploadedAt)} · {doc.uploadedByName}
-                        {size ? ` · ${size}` : ''}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.rowActions}>
-                    {openingDocumentId === doc.id ? (
-                      <ActivityIndicator size="small" />
-                    ) : (
-                      <IconSymbol name="arrow.down.circle" size={18} color={muted} />
-                    )}
-                    {isPrimary && (
-                      <Pressable
-                        onPress={() => setDeletingDocument(doc)}
-                        hitSlop={8}
-                        accessibilityLabel={`Delete ${doc.name}`}>
-                        <IconSymbol name="xmark" size={16} color={muted} />
-                      </Pressable>
-                    )}
-                  </View>
+            as a native PDF. canViewDocuments/canUploadDocuments default to
+            "everyone active" / "primary + caretaker" but are now per-patient
+            configurable — see role-permissions-screen.tsx; isPrimary for who
+            can remove stays fixed. */}
+        {canViewDocuments && (
+          <SectionCard
+            title="Documents"
+            headerRight={
+              canUploadDocuments ? (
+                <Pressable onPress={handleUploadDocument} disabled={documentUploading} hitSlop={8}>
+                  <Text
+                    style={[
+                      styles.addLink,
+                      { color: accent },
+                      documentUploading && styles.rowPressed,
+                    ]}>
+                    {documentUploading ? 'Uploading…' : '+ Upload'}
+                  </Text>
                 </Pressable>
-              );
-            })
-          )}
-        </SectionCard>
+              ) : undefined
+            }>
+            {documentsLoading ? (
+              <ActivityIndicator />
+            ) : documents.length === 0 ? (
+              <Text style={[styles.bodyText, { color: muted }]}>
+                {canUploadDocuments
+                  ? `No documents yet. Attach a discharge summary, med list or hospital printout — PDF or image, up to ${MAX_DOCUMENT_LABEL}.`
+                  : 'No documents yet.'}
+              </Text>
+            ) : (
+              documents.map((doc, i) => {
+                const size = formatFileSize(doc.sizeBytes);
+                return (
+                  <Pressable
+                    key={doc.id}
+                    onPress={() => handleOpenDocument(doc)}
+                    accessibilityLabel={`Open ${doc.name}`}
+                    style={({ pressed }) => [
+                      styles.row,
+                      i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border },
+                      pressed && styles.rowPressed,
+                    ]}>
+                    <View style={styles.documentIdentity}>
+                      <IconSymbol
+                        name={doc.mimeType?.startsWith('image/') ? 'photo.fill' : 'doc.fill'}
+                        size={20}
+                        color={muted}
+                      />
+                      <View style={styles.rowLeft}>
+                        <Text style={[styles.rowTitle, { color: text }]} numberOfLines={1}>
+                          {doc.name}
+                        </Text>
+                        <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>
+                          {formatDateStamp(doc.uploadedAt)} · {doc.uploadedByName}
+                          {size ? ` · ${size}` : ''}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.rowActions}>
+                      {openingDocumentId === doc.id ? (
+                        <ActivityIndicator size="small" />
+                      ) : (
+                        <IconSymbol name="arrow.down.circle" size={18} color={muted} />
+                      )}
+                      {isPrimary && (
+                        <Pressable
+                          onPress={() => setDeletingDocument(doc)}
+                          hitSlop={8}
+                          accessibilityLabel={`Delete ${doc.name}`}>
+                          <IconSymbol name="xmark" size={16} color={muted} />
+                        </Pressable>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </SectionCard>
+        )}
 
-        {/* Flag presets are patient config, so managed here and only by the
-            primary_caretaker (writes are primary-only in RLS). They surface
-            as quick-tap prefills in the Check In flow (Part B #6). */}
-        {isPrimary && (
+        {/* Flag presets are patient config, managed here by the
+            primary_caretaker and whichever roles they've opted in via
+            role-permissions-screen.tsx (writes require can_manage_flag_presets
+            in RLS — see 20260813000000_patient_role_settings.sql). They
+            surface as quick-tap prefills in the Check In flow (Part B #6). */}
+        {capabilities.canManageFlagPresets && (
           <SectionCard
             title="Flag Presets"
             headerRight={
@@ -564,10 +581,22 @@ export function PatientProfileScreen() {
         <SectionCard
           title="Care Team"
           headerRight={
-            canInvite ? (
-              <Pressable onPress={() => setInviteVisible(true)} hitSlop={8}>
-                <Text style={[styles.addLink, { color: accent }]}>+ Invite</Text>
-              </Pressable>
+            canInvite || isPrimary ? (
+              <View style={styles.teamHeaderLinks}>
+                {/* Only the primary_caretaker configures what other roles
+                    can do — see role-permissions-screen.tsx and the RLS this
+                    is backed by in 20260813000000_patient_role_settings.sql. */}
+                {isPrimary && (
+                  <Pressable onPress={() => router.push('/patient-permissions')} hitSlop={8}>
+                    <Text style={[styles.addLink, { color: accent }]}>Permissions</Text>
+                  </Pressable>
+                )}
+                {canInvite && (
+                  <Pressable onPress={() => setInviteVisible(true)} hitSlop={8}>
+                    <Text style={[styles.addLink, { color: accent }]}>+ Invite</Text>
+                  </Pressable>
+                )}
+              </View>
             ) : undefined
           }>
           {teamLoading ? (
@@ -656,42 +685,58 @@ export function PatientProfileScreen() {
           </SectionCard>
         )}
 
-        <View style={styles.section}>
-          {/* Two ways out of the log, both open to every role: a report to
-              hand to someone who isn't in the app, and the record of what has
-              been changed in it since it was written. */}
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: muted }]}>Activity Log</Text>
-            <View style={styles.logLinks}>
-              <Pressable onPress={() => router.push('/reports')} hitSlop={8}>
-                <Text style={[styles.addLink, { color: accent }]}>Export</Text>
-              </Pressable>
-              <Pressable onPress={() => router.push('/audit')} hitSlop={8}>
-                <Text style={[styles.addLink, { color: accent }]}>Edit history</Text>
-              </Pressable>
+        {/* Three independently-configurable things share this one section:
+            the log itself (can_view_activity_log), the report export
+            (can_export_reports) and the edit-history link (can_view_audit_trail)
+            — see 20260813000000_patient_role_settings.sql. Only the latter is
+            RLS-enforced (record_edit's own select policy); the log and
+            export links are UI-only, since both just read tables that stay
+            readable by every active member for other screens — hiding them
+            here is a convenience, not a boundary. The section itself
+            disappears only if all three are off. */}
+        {(capabilities.canViewActivityLog || capabilities.canExportReports || capabilities.canViewAuditTrail) && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: muted }]}>Activity Log</Text>
+              <View style={styles.logLinks}>
+                {capabilities.canExportReports && (
+                  <Pressable onPress={() => router.push('/reports')} hitSlop={8}>
+                    <Text style={[styles.addLink, { color: accent }]}>Export</Text>
+                  </Pressable>
+                )}
+                {capabilities.canViewAuditTrail && (
+                  <Pressable onPress={() => router.push('/audit')} hitSlop={8}>
+                    <Text style={[styles.addLink, { color: accent }]}>Edit history</Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
+            {!capabilities.canViewActivityLog ? (
+              <Text style={[styles.bodyText, { color: muted }]}>
+                You don&apos;t have access to the activity log.
+              </Text>
+            ) : logsLoading ? (
+              <ActivityIndicator />
+            ) : logsError ? (
+              <Text style={[styles.bodyText, { color: danger }]}>{logsError}</Text>
+            ) : logEntries.length === 0 ? (
+              <Text style={[styles.bodyText, { color: muted }]}>Nothing logged for {patient.name} yet.</Text>
+            ) : (
+              <View style={styles.logList}>
+                {(logsExpanded ? logEntries : logEntries.slice(0, LOG_PAGE_SIZE)).map((entry) => (
+                  <LogEntryRow key={entry.id} entry={entry} onPress={() => setSelectedEntry(entry)} />
+                ))}
+                {!logsExpanded && logEntries.length > LOG_PAGE_SIZE && (
+                  <Pressable onPress={() => setLogsExpanded(true)} hitSlop={8} style={styles.seeFullHistory}>
+                    <Text style={[styles.addLink, { color: accent }]}>
+                      See full history ({logEntries.length - LOG_PAGE_SIZE} more)
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
           </View>
-          {logsLoading ? (
-            <ActivityIndicator />
-          ) : logsError ? (
-            <Text style={[styles.bodyText, { color: danger }]}>{logsError}</Text>
-          ) : logEntries.length === 0 ? (
-            <Text style={[styles.bodyText, { color: muted }]}>Nothing logged for {patient.name} yet.</Text>
-          ) : (
-            <View style={styles.logList}>
-              {(logsExpanded ? logEntries : logEntries.slice(0, LOG_PAGE_SIZE)).map((entry) => (
-                <LogEntryRow key={entry.id} entry={entry} onPress={() => setSelectedEntry(entry)} />
-              ))}
-              {!logsExpanded && logEntries.length > LOG_PAGE_SIZE && (
-                <Pressable onPress={() => setLogsExpanded(true)} hitSlop={8} style={styles.seeFullHistory}>
-                  <Text style={[styles.addLink, { color: accent }]}>
-                    See full history ({logEntries.length - LOG_PAGE_SIZE} more)
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          )}
-        </View>
+        )}
       </ScrollView>
 
       <AddMedicationSheet
@@ -881,6 +926,10 @@ const styles = StyleSheet.create({
   addLink: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  teamHeaderLinks: {
+    flexDirection: 'row',
+    gap: 16,
   },
   card: {
     borderWidth: StyleSheet.hairlineWidth,
